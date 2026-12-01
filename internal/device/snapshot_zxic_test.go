@@ -145,6 +145,42 @@ func TestManagerRefreshBuildsZXICSnapshot(t *testing.T) {
 	}
 }
 
+func TestManagerRefreshParsesZXICSignalViaCESQAndZRSSI(t *testing.T) {
+	client := &zxicScriptedClient{responses: map[string][]string{
+		"AT+CGMI":    {"+CGMI: Punguin"},
+		"AT+CGMM":    {"+CGMM: UZ901"},
+		"AT+CGMR":    {"+CGMR: MZ803LDW3.2"},
+		"AT+CPIN?":   {"+CPIN: READY"},
+		"AT+ZICCID?": {"+ZICCID: 89860126851002901425"},
+		"AT+CIMI":    {"+CIMI: 460016456066918"},
+		"AT+CSQ":     {"+CSQ: 154,99,17"},
+		"AT+CESQ":    {"+CESQ: 99,99,255,255,20,55"},
+		"AT+ZRSSI":   {"+ZRSSI: -58,2,-66,1"},
+		"AT+COPS?":   {`+COPS: 0,2,"46001",7,1`},
+		"AT+CEREG?":  {`+CEREG: 2,1,"1234","5678",7`},
+		"AT+CGSN":    {"+CGSN: 868830080900708"},
+		"AT+CFUN?":   {"+CFUN: 1"},
+	}}
+	manager, id := newZXICSnapshotTestManager(t, client)
+
+	snapshot, err := manager.Refresh(context.Background(), id)
+	if err != nil {
+		t.Fatalf("Refresh: %v", err)
+	}
+	if snapshot.RSSIDBm == nil || *snapshot.RSSIDBm != -58 {
+		t.Fatalf("RSSIDBm = %v, want -58", snapshot.RSSIDBm)
+	}
+	if snapshot.RSRP == nil || *snapshot.RSRP != -85 {
+		t.Fatalf("RSRP = %v, want -85", snapshot.RSRP)
+	}
+	if snapshot.RSRQ == nil || *snapshot.RSRQ != -10 {
+		t.Fatalf("RSRQ = %v, want -10", snapshot.RSRQ)
+	}
+	if snapshot.SignalPercent == nil || *snapshot.SignalPercent <= 0 {
+		t.Fatalf("SignalPercent = %v, want > 0", snapshot.SignalPercent)
+	}
+}
+
 func TestSnapshotKeepsME3630ATIIdentity(t *testing.T) {
 	client := &zxicScriptedClient{responses: map[string][]string{
 		"ATI":     {"Manufacturer:GOSUNCNWELINK", "Model:ME3630", "Revision:ME3630U1AV1.0B04"},

@@ -323,6 +323,7 @@ func (manager *Manager) readSnapshotWithOperatorProfile(
 	if response, ok := optional("AT+CSQ"); ok {
 		snapshot.SignalRaw, snapshot.SignalPercent, snapshot.RSSIDBm = parseCSQ(response)
 	}
+	zxic := modem.ChipsetForCandidate(candidate) == modem.ChipsetZXIC
 	servingPLMN := ""
 	if ml307 {
 		if response, err := manager.command(ctx, client, `AT+MUESTATS="cell"`); err == nil {
@@ -341,6 +342,27 @@ func (manager *Manager) readSnapshotWithOperatorProfile(
 			if band := parseMUESTATSSBand(response); band != "" {
 				snapshot.Band = "B" + band
 			}
+		}
+	} else if zxic {
+		if response, ok := optional("AT+CESQ"); ok {
+			rsrp, rsrq := parseCESQ(response)
+			if rsrp != nil {
+				snapshot.RSRP = rsrp
+			}
+			if rsrq != nil {
+				snapshot.RSRQ = rsrq
+			}
+		}
+		if response, ok := optional("AT+ZRSSI"); ok {
+			if rssi := parseZRSSI(response); rssi != nil {
+				snapshot.RSSIDBm = rssi
+				if snapshot.SignalPercent == nil {
+					snapshot.SignalPercent = intPointer(rssiToPercent(*rssi))
+				}
+			}
+		}
+		if snapshot.SignalPercent == nil && snapshot.RSRP != nil {
+			snapshot.SignalPercent = intPointer(rsrpToPercent(*snapshot.RSRP))
 		}
 	} else if response, ok := optional(`AT+QENG="servingcell"`); ok {
 		metrics := parseQENG(response)
@@ -653,6 +675,55 @@ func parseCSQ(response modem.Response) (raw, percent, dbm *int) {
 	signalDBM := -113 + value*2
 	dbm = intPointer(signalDBM)
 	return
+}
+
+// parseCESQ decodes 3GPP TS 27.007 +CESQ: <rxlev>,<ber>,<rscp>,<ecno>,<rsrq>,<rsrp>.
+func parseCESQ(response modem.Response) (rsrp, rsrq *int) {
+	values := csvValues(valueAfterPrefix(response, "+CESQ:"))
+	if len(values) < 6 {
+		return nil, nil
+	}
+	if v, err := strconv.Atoi(values[4]); err == nil && v >= 0 && v <= 34 {
+		// 0: -19.5 dB, step 0.5 dB; round to nearest integer dB.
+		rsrq = intPointer((-195 + v*5 - 5) / 10)
+	}
+	if v, err := strconv.Atoi(values[5]); err == nil && v >= 0 && v <= 97 {
+		rsrp = intPointer(-140 + v)
+	}
+	return rsrp, rsrq
+}
+
+// parseZRSSI decodes ZXIC AT+ZRSSI: <rssi>,... into dBm.
+func parseZRSSI(response modem.Response) *int {
+	values := csvValues(valueAfterPrefix(response, "+ZRSSI:"))
+	if len(values) == 0 {
+		return nil
+	}
+	v, err := strconv.Atoi(values[0])
+	if err != nil || v > -20 || v < -140 {
+		return nil
+	}
+	return intPointer(v)
+}
+
+func rssiToPercent(dbm int) int {
+	if dbm <= -113 {
+		return 0
+	}
+	if dbm >= -51 {
+		return 100
+	}
+	return (dbm + 113) * 100 / 62
+}
+
+func rsrpToPercent(dbm int) int {
+	if dbm <= -120 {
+		return 0
+	}
+	if dbm >= -75 {
+		return 100
+	}
+	return (dbm + 120) * 100 / 45
 }
 
 type operatorInfo struct {

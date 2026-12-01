@@ -331,13 +331,33 @@ func (manager *Manager) SetFlight(
 				return FlightResult{}, cleanupErr
 			}
 		}
-		if _, err := manager.command(
-			ctx,
-			client,
-			fmt.Sprintf("AT+CFUN=%d", target),
-		); err != nil {
+		zxic := modem.ChipsetForCandidate(manager.candidateFor(state)) == modem.ChipsetZXIC
+		cfunCmd := fmt.Sprintf("AT+CFUN=%d", target)
+		var cfunErr error
+		attempts := 1
+		if zxic && !enabled {
+			attempts = 4
+		}
+		for attempt := 0; attempt < attempts; attempt++ {
+			_, cfunErr = manager.command(ctx, client, cfunCmd)
+			if cfunErr == nil {
+				break
+			}
+			if !zxic || enabled || !strings.Contains(cfunErr.Error(), "+CME ERROR: 6004") || attempt == attempts-1 {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				cfunErr = ctx.Err()
+			case <-time.After(1500 * time.Millisecond):
+			}
+			if ctx.Err() != nil {
+				break
+			}
+		}
+		if cfunErr != nil {
 			_, recoveredMode, recoveryErr := manager.recoverOperatingModeAfterTransportLoss(
-				ctx, id, state, client, target, err,
+				ctx, id, state, client, target, cfunErr,
 			)
 			if recoveryErr != nil {
 				manager.setResult(id, state, nil, recoveryErr)
