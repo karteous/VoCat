@@ -45,6 +45,9 @@ func (s *Server) routeGeneralAPI(w http.ResponseWriter, r *http.Request) bool {
 	if s.routeTokensAPI(w, r, cleanPath) {
 		return true
 	}
+	if s.routeCallRecordsAPI(w, r, cleanPath) {
+		return true
+	}
 	switch cleanPath {
 	case "logs/history":
 		s.handleLogHistory(w, r)

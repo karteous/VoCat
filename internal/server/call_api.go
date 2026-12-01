@@ -92,12 +92,14 @@ func (s *Server) handleCallAction(w http.ResponseWriter, r *http.Request, config
 	case "answer":
 		var request struct {
 			CallID string `json:"call_id"`
+			Number string `json:"number"`
 		}
 		if err := s.decodeJSON(w, r, &request); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
 			return true
 		}
 		callID = strings.TrimSpace(request.CallID)
+		number = strings.TrimSpace(request.Number)
 		command = "ATA"
 	case "hangup":
 		var request struct {
@@ -154,9 +156,19 @@ func (s *Server) handleCallAction(w http.ResponseWriter, r *http.Request, config
 				go s.hangupVoWiFiAfter(config.ID, callID, duration)
 			}
 		}
+		var recordID int64
+		if action == "dial" || action == "answer" {
+			if call, ok := result.(vowifi.Call); ok && number == "" {
+				number = call.Number
+			}
+			recordID = s.startCallRecord(r.Context(), config, physicalID, action, number, transport)
+		} else if action == "hangup" {
+			s.finishCallRecordOnHangup(r.Context(), config.ID)
+		}
 		s.recordAudit(r.Context(), "admin", "call."+action, "device", config.ID, "success", transport)
 		writeJSON(w, http.StatusAccepted, map[string]any{"data": map[string]any{
 			"accepted": true, "action": action, "number": number, "call_id": callID,
+			"record_id": recordID,
 			"duration_seconds": int(duration / time.Second), "transport": transport, "call": result,
 		}})
 		return true
@@ -196,14 +208,89 @@ func (s *Server) handleCallAction(w http.ResponseWriter, r *http.Request, config
 			go s.hangupAfter(config.ID, physicalID, duration)
 		}
 	}
+	var recordID int64
+	if action == "dial" || action == "answer" {
+		recordID = s.startCallRecord(r.Context(), config, physicalID, action, number, transport)
+	} else if action == "hangup" {
+		s.finishCallRecordOnHangup(r.Context(), config.ID)
+	}
 	s.recordAudit(r.Context(), "admin", "call."+action, "device", config.ID, "success", transport)
 	writeJSON(w, http.StatusAccepted, map[string]any{
 		"data": map[string]any{
 			"accepted": true, "action": action, "number": number,
+			"record_id": recordID,
 			"duration_seconds": int(duration / time.Second), "transport": transport,
 		},
 	})
 	return true
+}
+
+func (s *Server) startCallRecord(ctx context.Context, config store.Device, physicalID, action, peerNumber, transport string) int64 {
+	if s.store == nil {
+		return 0
+	}
+	direction := "outbound"
+	status := "dialing"
+	if action == "answer" {
+		direction = "inbound"
+		status = "answered"
+	}
+	localNumber := ""
+	if s.devices != nil && physicalID != "" {
+		if dev, err := s.devices.Get(physicalID); err == nil && dev.Snapshot != nil {
+			localNumber = strings.TrimSpace(dev.Snapshot.Phone.Number)
+			if dev.Snapshot.ICCID != "" {
+				if policy, pErr := s.store.CardPolicy(ctx, dev.Snapshot.ICCID); pErr == nil && strings.TrimSpace(policy.CustomPhoneNumber) != "" {
+					localNumber = strings.TrimSpace(policy.CustomPhoneNumber)
+				}
+			}
+		}
+	}
+	if localNumber == "" && transport == "vowifi" && s.vowifi != nil {
+		if state, err := s.vowifi.State(config.ID); err == nil {
+			localNumber = strings.TrimSpace(state.PhoneNumber)
+			if localNumber == "" && state.ICCID != "" {
+				if policy, pErr := s.store.CardPolicy(ctx, state.ICCID); pErr == nil && strings.TrimSpace(policy.CustomPhoneNumber) != "" {
+					localNumber = strings.TrimSpace(policy.CustomPhoneNumber)
+				}
+			}
+		}
+	}
+	deviceName := strings.TrimSpace(config.Name)
+	if deviceName == "" {
+		deviceName = config.ID
+	}
+	now := time.Now()
+	rec, err := s.store.InsertCallRecord(ctx, store.CallRecord{
+		DeviceID:    config.ID,
+		DeviceName:  deviceName,
+		LocalNumber: localNumber,
+		PeerNumber:  peerNumber,
+		Direction:   direction,
+		Transport:   transport,
+		Status:      status,
+		StartedAt:   now.Unix(),
+	})
+	if err != nil {
+		s.logger.Warn("insert call record failed", "device_id", config.ID, "error", err)
+		return 0
+	}
+	s.setActiveCallRecord(config.ID, rec.ID, now)
+	return rec.ID
+}
+
+func (s *Server) finishCallRecordOnHangup(ctx context.Context, deviceID string) {
+	if s.store == nil {
+		return
+	}
+	info, ok := s.getActiveCallRecord(deviceID)
+	if !ok {
+		return
+	}
+	now := time.Now()
+	dur := max(0, int(now.Sub(info.StartedAt).Seconds()))
+	_ = s.store.UpdateCallRecordFinish(ctx, info.RecordID, "completed", now.Unix(), dur, "", 0)
+	s.clearActiveCallRecord(deviceID, info.RecordID)
 }
 
 func resolveVoWiFiCallID(controller VoWiFiCallController, deviceID, id, requiredState string) (string, error) {

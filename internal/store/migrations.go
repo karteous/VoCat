@@ -599,6 +599,26 @@ func migrationStatements(version int) []string {
 		return []string{
 			`ALTER TABLE sessions ADD COLUMN secure_cookies INTEGER NOT NULL DEFAULT 0 CHECK (secure_cookies IN (0, 1))`,
 		}
+	case 31:
+		return []string{
+			`CREATE TABLE IF NOT EXISTS call_records (
+				id INTEGER PRIMARY KEY AUTOINCREMENT,
+				device_id TEXT NOT NULL,
+				device_name TEXT NOT NULL DEFAULT '',
+				local_number TEXT NOT NULL DEFAULT '',
+				peer_number TEXT NOT NULL DEFAULT '',
+				direction TEXT NOT NULL DEFAULT 'outbound',
+				transport TEXT NOT NULL DEFAULT 'cellular',
+				status TEXT NOT NULL DEFAULT 'dialing',
+				started_at INTEGER NOT NULL,
+				ended_at INTEGER NOT NULL DEFAULT 0,
+				duration_seconds INTEGER NOT NULL DEFAULT 0,
+				recording_file TEXT NOT NULL DEFAULT '',
+				recording_bytes INTEGER NOT NULL DEFAULT 0,
+				created_at INTEGER NOT NULL
+			)`,
+			`CREATE INDEX IF NOT EXISTS call_records_started_idx ON call_records(started_at DESC, id DESC)`,
+		}
 	default:
 		return nil
 	}

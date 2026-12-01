@@ -61,7 +61,7 @@ export function DeviceOverviewTab(props: DeviceOverviewTabProps) {
           trafficSpeedTx={props.trafficSpeedTx}
 		/> : null}
       </div>
-      {!wifiCallingOnly ? <VoiceCallPanel device={device} /> : null}
+      {(!wifiCallingOnly || device.vowifiRuntime?.imsReady) ? <VoiceCallPanel device={device} /> : null}
       {device.developerEnabled && device.networkEnabled && device.id ? <OverviewTrafficChart deviceId={device.id} /> : null}
 	  {device?.id && !wifiCallingOnly ? (
         <OperatorSelectionDialog

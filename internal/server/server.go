@@ -118,6 +118,52 @@ type Server struct {
 	cellularDataEventOnce     sync.Once
 	cellularDataLifecycleOnce sync.Once
 	cellularData              *cellularDataRuntime
+	callRecordMu              sync.Mutex
+	activeCallRecords         map[string]activeCallRecordInfo
+}
+
+type activeCallRecordInfo struct {
+	RecordID  int64
+	StartedAt time.Time
+}
+
+func (s *Server) setActiveCallRecord(deviceID string, recordID int64, startedAt time.Time) {
+	if s == nil || recordID <= 0 {
+		return
+	}
+	s.callRecordMu.Lock()
+	defer s.callRecordMu.Unlock()
+	if s.activeCallRecords == nil {
+		s.activeCallRecords = make(map[string]activeCallRecordInfo)
+	}
+	s.activeCallRecords[deviceID] = activeCallRecordInfo{RecordID: recordID, StartedAt: startedAt}
+}
+
+func (s *Server) getActiveCallRecord(deviceID string) (activeCallRecordInfo, bool) {
+	if s == nil {
+		return activeCallRecordInfo{}, false
+	}
+	s.callRecordMu.Lock()
+	defer s.callRecordMu.Unlock()
+	if s.activeCallRecords == nil {
+		return activeCallRecordInfo{}, false
+	}
+	info, ok := s.activeCallRecords[deviceID]
+	return info, ok
+}
+
+func (s *Server) clearActiveCallRecord(deviceID string, recordID int64) {
+	if s == nil {
+		return
+	}
+	s.callRecordMu.Lock()
+	defer s.callRecordMu.Unlock()
+	if s.activeCallRecords == nil {
+		return
+	}
+	if info, ok := s.activeCallRecords[deviceID]; ok && (recordID == 0 || info.RecordID == recordID) {
+		delete(s.activeCallRecords, deviceID)
+	}
 }
 
 // New validates server dependencies, initializes services and middleware, and registers application routes.

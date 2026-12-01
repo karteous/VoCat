@@ -14,13 +14,14 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 30
+const schemaVersion = 31
 
 var ErrNotFound = errors.New("store: not found")
 
 // Store owns the SQLite connection used by the process.
 type Store struct {
 	db           *sql.DB
+	dbPath       string
 	logMu        sync.Mutex
 	logClearedAt time.Time
 	logMinLevel  string
@@ -88,7 +89,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 			return closeOnError(fmt.Errorf("secure sqlite file: %w", err))
 		}
 	}
-	s := &Store{db: db}
+	s := &Store{db: db, dbPath: path}
 	if err := s.DeleteExpiredSSOFlows(ctx, time.Now()); err != nil {
 		return closeOnError(err)
 	}
@@ -115,6 +116,14 @@ func prepareDatabasePath(path string) error {
 
 func isFilesystemPath(path string) bool {
 	return path != ":memory:" && !strings.HasPrefix(path, "file:")
+}
+
+// RecordingsDir returns the directory where automatic call WAV recordings are stored.
+func (s *Store) RecordingsDir() string {
+	if s != nil && isFilesystemPath(s.dbPath) {
+		return filepath.Join(filepath.Dir(s.dbPath), "call_recordings")
+	}
+	return filepath.Join(os.TempDir(), "vocat-call-recordings")
 }
 
 // migrate applies supported schema upgrades transactionally and rejects databases created by newer binaries.

@@ -7,7 +7,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/coder/websocket"
 
@@ -91,6 +93,44 @@ func (s *Server) handleCallMedia(w http.ResponseWriter, r *http.Request, config 
 	defer cancel()
 	defer connection.Close(websocket.StatusNormalClosure, "call media closed")
 
+	var recordID int64
+	if rawRec := strings.TrimSpace(r.URL.Query().Get("record_id")); rawRec != "" {
+		recordID, _ = strconv.ParseInt(rawRec, 10, 64)
+	}
+	startedAt := time.Now()
+	if recordID <= 0 {
+		if info, ok := s.getActiveCallRecord(config.ID); ok {
+			recordID = info.RecordID
+			startedAt = info.StartedAt
+		}
+	}
+	if recordID <= 0 && s.store != nil {
+		_, physicalID, _ := s.physicalForConfig(config)
+		recordID = s.startCallRecord(r.Context(), config, physicalID, "answer", "", transport)
+	}
+	var recorder *wavCallRecorder
+	if recordID > 0 && s.store != nil {
+		if rec, recErr := newWavCallRecorder(s.store.RecordingsDir(), recordID); recErr != nil {
+			s.logger.Warn("start call wav recorder failed", "device_id", config.ID, "record_id", recordID, "error", recErr)
+		} else {
+			recorder = rec
+		}
+	}
+	defer func() {
+		if recorder != nil && s.store != nil {
+			filename, totalBytes, recDur, finishErr := recorder.Finish()
+			if finishErr != nil {
+				s.logger.Warn("finish call wav recorder failed", "device_id", config.ID, "record_id", recordID, "error", finishErr)
+			}
+			now := time.Now()
+			dur := max(recDur, int(now.Sub(startedAt).Seconds()))
+			ctxSave, cancelSave := context.WithTimeout(context.Background(), 3*time.Second)
+			_ = s.store.UpdateCallRecordFinish(ctxSave, recordID, "completed", now.Unix(), dur, filename, totalBytes)
+			cancelSave()
+			s.clearActiveCallRecord(config.ID, recordID)
+		}
+	}()
+
 	downlink := make(chan error, 1)
 	go func() {
 		defer cancel()
@@ -100,6 +140,9 @@ func (s *Server) handleCallMedia(w http.ResponseWriter, r *http.Request, config 
 			if readErr != nil {
 				downlink <- readErr
 				return
+			}
+			if recorder != nil {
+				recorder.AddDownlink(samples)
 			}
 			payload := make([]byte, len(samples)*2)
 			for index, sample := range samples {
@@ -143,6 +186,9 @@ func (s *Server) handleCallMedia(w http.ResponseWriter, r *http.Request, config 
 		samples := make([]int16, len(payload)/2)
 		for index := range samples {
 			samples[index] = int16(binary.LittleEndian.Uint16(payload[index*2:]))
+		}
+		if recorder != nil {
+			recorder.AddUplink(samples)
 		}
 		if err := media.WritePCM(samples); err != nil {
 			return true
