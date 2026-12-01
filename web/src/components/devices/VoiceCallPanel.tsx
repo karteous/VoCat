@@ -23,6 +23,10 @@ function normalizeCalls(rawCalls: Array<Record<string, unknown>> | undefined): N
   if (!Array.isArray(rawCalls)) return [];
   const out: NormalizedCall[] = [];
   for (const item of rawCalls) {
+    // 3GPP TS 27.007 +CLCC mode: 0=voice, 1=data, 2=fax. Ignore non-voice bearers.
+    if (typeof item.mode === "number" && item.mode !== 0) {
+      continue;
+    }
     const rawState = item.state;
     let state: NormalizedCall["state"] | null = null;
     if (typeof rawState === "number") {
@@ -149,7 +153,7 @@ export function VoiceCallPanel({ device }: { device: DeviceDetail }) {
     try {
       const res = await api<{ call_id?: string }>(`/devices/${encodeURIComponent(device.id)}/calls/dial`, {
         method: "POST",
-        body: JSON.stringify({ number: num }),
+        body: { number: num },
       });
       await startAudio(res?.call_id || "cellular");
       await fetchCalls();
@@ -165,7 +169,7 @@ export function VoiceCallPanel({ device }: { device: DeviceDetail }) {
     try {
       await api(`/devices/${encodeURIComponent(device.id)}/calls/answer`, {
         method: "POST",
-        body: JSON.stringify({ call_id: activeCall?.id || "" }),
+        body: { call_id: activeCall?.id || "" },
       });
       await startAudio(activeCall?.id || "cellular");
       await fetchCalls();
@@ -182,7 +186,7 @@ export function VoiceCallPanel({ device }: { device: DeviceDetail }) {
     try {
       await api(`/devices/${encodeURIComponent(device.id)}/calls/hangup`, {
         method: "POST",
-        body: JSON.stringify({ call_id: activeCall?.id || "" }),
+        body: { call_id: activeCall?.id || "" },
       });
       await fetchCalls();
     } catch (err) {
