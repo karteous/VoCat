@@ -1,7 +1,6 @@
 const TARGET_SAMPLE_RATE = 8000;
 const RING_BUFFER_CAPACITY = 8000 * 2; // 2 seconds at 8 kHz
 const PLAYBACK_PREBUFFER_SAMPLES = 640; // 80 ms at 8 kHz
-const UPLINK_FRAME_SAMPLES = 320; // 40 ms at 8 kHz (640 bytes)
 
 export interface PcmAudioCallbacks {
   onStateChange?: (connected: boolean) => void;
@@ -24,8 +23,6 @@ export class PcmCallAudioBridge {
   private buffered = 0;
   private playPhase = 0;
   private playing = false;
-  private uplinkBuf = new Int16Array(UPLINK_FRAME_SAMPLES);
-  private uplinkPos = 0;
 
   private callbacks: PcmAudioCallbacks;
 
@@ -111,28 +108,23 @@ export class PcmCallAudioBridge {
       const inBuf = event.inputBuffer.getChannelData(0);
       const outBuf = event.outputBuffer.getChannelData(0);
 
-      // 1. Uplink: boxcar anti-aliased downsample to 8 kHz 16-bit signed PCM, framed in 640B chunks.
+      // 1. Uplink: downsample microphone to 8 kHz 16-bit signed PCM and send.
       if (ws.readyState === WebSocket.OPEN && !this.muted) {
-        while (micPhase < inBuf.length) {
-          const start = Math.floor(micPhase);
-          const end = Math.min(inBuf.length, Math.max(start + 1, Math.floor(micPhase + ratio)));
-          let sum = 0;
-          for (let j = start; j < end; j++) {
-            sum += inBuf[j];
+        const outCount = Math.floor((inBuf.length - micPhase) / ratio);
+        if (outCount > 0) {
+          const pcm = new Int16Array(outCount);
+          for (let i = 0; i < outCount; i++) {
+            const idx = Math.min(inBuf.length - 1, Math.floor(micPhase));
+            const s = Math.max(-1, Math.min(1, inBuf[idx]));
+            pcm[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+            micPhase += ratio;
           }
-          const avg = Math.max(-1, Math.min(1, sum / (end - start)));
-          this.uplinkBuf[this.uplinkPos++] = avg < 0 ? avg * 0x8000 : avg * 0x7fff;
-          if (this.uplinkPos >= UPLINK_FRAME_SAMPLES) {
-            ws.send(this.uplinkBuf.slice().buffer);
-            this.uplinkPos = 0;
-          }
-          micPhase += ratio;
+          micPhase -= inBuf.length;
+          if (micPhase < 0) micPhase = 0;
+          ws.send(pcm.buffer);
         }
-        micPhase -= inBuf.length;
-        if (micPhase < 0) micPhase = 0;
       } else {
         micPhase = 0;
-        this.uplinkPos = 0;
       }
 
       // 2. Downlink: upsample buffered 8 kHz samples to AudioContext sampleRate.
@@ -215,7 +207,6 @@ export class PcmCallAudioBridge {
     this.buffered = 0;
     this.playPhase = 0;
     this.playing = false;
-    this.uplinkPos = 0;
     this.callbacks.onStateChange?.(false);
   }
 }
