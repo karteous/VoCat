@@ -2,6 +2,8 @@ name: docker
 
 on:
   push:
+    branches:
+      - bingoVo
     tags:
       - "v*"
   workflow_dispatch:
@@ -73,9 +75,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
-      - name: Lowercase repository owner for ghcr.io
+      - name: Lowercase image name for ghcr.io
         id: repo
-        run: echo "name=$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+        run: echo "name=$(echo 'karteous/bingoVo' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
 
       - name: Derive version from tag
         id: version
