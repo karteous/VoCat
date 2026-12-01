@@ -38,7 +38,12 @@ type cellularCallMedia struct {
 	pcmEnabled bool
 }
 
-// OpenCellularCallMedia enables Quectel USB NMEA PCM audio (AT+QPCMV=1,2) and
+var (
+	activeCallMediaMu sync.Mutex
+	activeCallMedia   = map[string]*cellularCallMedia{}
+)
+
+// OpenCellularCallMedia enables Quectel USB NMEA PCM audio (AT+QPCMV=1,0) and
 // opens the device's NMEA serial port for bidirectional 8 kHz 16-bit LE PCM.
 func (manager *Manager) OpenCellularCallMedia(ctx context.Context, id string) (CallMediaSession, error) {
 	if ctx == nil {
@@ -57,8 +62,16 @@ func (manager *Manager) OpenCellularCallMedia(ctx context.Context, id string) (C
 		return nil, fmt.Errorf("%w: no NMEA serial port available for USB PCM audio", ErrUnsupportedCapability)
 	}
 
-	if _, err := manager.ExecuteAT(ctx, id, "AT+QPCMV=1,2"); err != nil {
-		return nil, fmt.Errorf("enable USB PCM audio (AT+QPCMV=1,2): %w", err)
+	// Close any stale session on this device before reopening the NMEA port.
+	activeCallMediaMu.Lock()
+	prev := activeCallMedia[id]
+	activeCallMediaMu.Unlock()
+	if prev != nil {
+		_ = prev.Close()
+	}
+
+	if _, err := manager.ExecuteAT(ctx, id, "AT+QPCMV=1,0"); err != nil {
+		return nil, fmt.Errorf("enable USB NMEA PCM audio (AT+QPCMV=1,0): %w", err)
 	}
 
 	port, err := serial.Open(nmeaPath, &serial.Mode{
@@ -73,13 +86,24 @@ func (manager *Manager) OpenCellularCallMedia(ctx context.Context, id string) (C
 	}
 	_ = port.SetReadTimeout(100 * time.Millisecond)
 
-	return &cellularCallMedia{
+	session := &cellularCallMedia{
 		manager:    manager,
 		deviceID:   id,
 		port:       port,
 		closedCh:   make(chan struct{}),
 		pcmEnabled: true,
-	}, nil
+	}
+	session.onClose = func() {
+		activeCallMediaMu.Lock()
+		if activeCallMedia[id] == session {
+			delete(activeCallMedia, id)
+		}
+		activeCallMediaMu.Unlock()
+	}
+	activeCallMediaMu.Lock()
+	activeCallMedia[id] = session
+	activeCallMediaMu.Unlock()
+	return session, nil
 }
 
 func findNMEAPortPath(candidate modem.Candidate) string {

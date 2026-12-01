@@ -164,6 +164,11 @@ func (s *Server) handleCallAction(w http.ResponseWriter, r *http.Request, config
 	operationContext, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	var response modem.Response
 	var err error
+	if action == "dial" || action == "answer" {
+		// Pre-enable Quectel USB NMEA PCM audio before establishing the call;
+		// ignore errors on modems that do not implement AT+QPCMV.
+		_, _ = s.devices.ExecuteAT(operationContext, physicalID, "AT+QPCMV=1,0")
+	}
 	if action == "hangup" {
 		response, err = s.devices.ExecuteAT(operationContext, physicalID, "AT+CHUP")
 		if err != nil || !strings.EqualFold(strings.TrimSpace(response.Final), "OK") {

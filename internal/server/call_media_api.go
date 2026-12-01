@@ -93,11 +93,16 @@ func (s *Server) handleCallMedia(w http.ResponseWriter, r *http.Request, config 
 	downlink := make(chan error, 1)
 	go func() {
 		defer cancel()
+		loggedDownlink := false
 		for {
 			samples, readErr := media.ReadPCM(ctx)
 			if readErr != nil {
 				downlink <- readErr
 				return
+			}
+			if !loggedDownlink {
+				loggedDownlink = true
+				s.logger.Info("call media downlink PCM active", "device_id", config.ID, "call_id", callID, "samples", len(samples))
 			}
 			payload := make([]byte, len(samples)*2)
 			for index, sample := range samples {
@@ -110,6 +115,7 @@ func (s *Server) handleCallMedia(w http.ResponseWriter, r *http.Request, config 
 		}
 	}()
 
+	loggedUplink := false
 	for {
 		select {
 		case err := <-downlink:
@@ -125,6 +131,10 @@ func (s *Server) handleCallMedia(w http.ResponseWriter, r *http.Request, config 
 		}
 		if messageType != websocket.MessageBinary || len(payload) == 0 || len(payload)%2 != 0 {
 			continue
+		}
+		if !loggedUplink {
+			loggedUplink = true
+			s.logger.Info("call media uplink PCM active", "device_id", config.ID, "call_id", callID, "bytes", len(payload))
 		}
 		samples := make([]int16, len(payload)/2)
 		for index := range samples {
