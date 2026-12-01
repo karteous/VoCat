@@ -469,10 +469,10 @@ export default function PhonePage() {
   }, [records, filter]);
 
   const iosKey =
-    "flex h-[clamp(64px,9.2dvh,84px)] w-[clamp(64px,9.2dvh,84px)] sm:h-[92px] sm:w-[92px] flex-col items-center justify-center rounded-full bg-gray-200/75 text-gray-900 transition-all duration-150 hover:bg-gray-300/80 active:scale-95 dark:bg-white/[0.11] dark:text-white dark:hover:bg-white/[0.18] select-none";
+    "flex h-[clamp(72px,10.8dvh,92px)] w-[clamp(72px,10.8dvh,92px)] sm:h-[92px] sm:w-[92px] flex-col items-center justify-center rounded-full bg-gray-200/75 text-gray-900 transition-all duration-150 hover:bg-gray-300/80 active:scale-95 dark:bg-white/[0.11] dark:text-white dark:hover:bg-white/[0.18] select-none";
 
   return (
-    <div className="mx-auto flex h-[calc(100dvh-168px-env(safe-area-inset-bottom))] min-h-0 max-w-[1160px] flex-col gap-3 overflow-hidden lg:block lg:h-auto lg:space-y-4 lg:overflow-visible">
+    <div className="mx-auto flex h-[calc(100dvh-112px-env(safe-area-inset-bottom))] min-h-0 max-w-[1160px] flex-col gap-3 overflow-hidden lg:block lg:h-auto lg:space-y-4 lg:overflow-visible">
       {/* Mobile Top Bar: Line Selector (left) + Segmented Switcher (right) */}
       <div className="flex shrink-0 items-center justify-between gap-3 pt-1 lg:hidden">
         <div className="min-w-0 max-w-[175px]">
@@ -514,7 +514,7 @@ export default function PhonePage() {
       {/* Main 2-Column iOS Phone Workspace */}
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-5 lg:grid-cols-[400px_minmax(0,1fr)]">
         {/* Left: iOS Dialer / In-Call Card */}
-        <div className={`ui-card flex min-h-0 flex-col justify-center overflow-hidden px-4 py-4 sm:p-6 lg:justify-between ${mobileTab === "history" ? "hidden lg:flex" : "flex"}`}>
+        <div className={`ui-card flex min-h-0 flex-col justify-between overflow-hidden px-2.5 py-4 sm:p-6 ${mobileTab === "history" ? "hidden lg:flex" : "flex"}`}>
           {/* Unified Line Selector (hidden during active call and on mobile where top bar shows it) */}
           {!activeCall ? (
             <div className="mx-auto hidden w-full max-w-[300px] lg:block">
@@ -541,7 +541,7 @@ export default function PhonePage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-x-4 gap-y-3 sm:gap-x-6 sm:gap-y-5">
+                <div className="grid grid-cols-3 gap-x-[clamp(16px,5.5vw,26px)] gap-y-[clamp(12px,2dvh,20px)] sm:gap-x-6 sm:gap-y-5">
                   {KEYPAD_ROWS.flat().map((k) => (
                     <button
                       key={k.digit}
@@ -550,7 +550,7 @@ export default function PhonePage() {
                       className={iosKey}
                     >
                       <span
-                        className={`text-[36px] font-light leading-none tabular-nums sm:text-[38px] ${
+                        className={`text-[32px] font-light leading-none tabular-nums sm:text-[38px] ${
                           k.digit === "*" ? "translate-y-[5px]" : ""
                         }`}
                       >
@@ -565,13 +565,13 @@ export default function PhonePage() {
                   ))}
                 </div>
 
-                <div className="mt-4 grid w-[256px] grid-cols-3 items-center justify-items-center gap-x-4 sm:mt-6 sm:w-[324px] sm:gap-x-6">
-                  <div className="h-[clamp(64px,9.2dvh,84px)] w-[clamp(64px,9.2dvh,84px)] sm:h-[92px] sm:w-[92px]" />
+                <div className="mt-[clamp(12px,2dvh,20px)] grid w-fit grid-cols-3 items-center justify-items-center gap-x-[clamp(16px,5.5vw,26px)] sm:mt-6 sm:gap-x-6">
+                  <div className="h-[clamp(68px,10.2dvh,88px)] w-[clamp(68px,10.2dvh,88px)] sm:h-[92px] sm:w-[92px]" />
                   <button
                     type="button"
                     disabled={busy}
                     onClick={() => void handleHangup()}
-                    className="flex h-[clamp(64px,9.2dvh,84px)] w-[clamp(64px,9.2dvh,84px)] items-center justify-center rounded-full bg-[#FF3B30] text-white shadow-[0_8px_24px_rgba(255,59,48,0.35)] transition hover:brightness-110 active:scale-95 disabled:opacity-60 sm:h-[92px] sm:w-[92px]"
+                    className="flex h-[clamp(68px,10.2dvh,88px)] w-[clamp(68px,10.2dvh,88px)] items-center justify-center rounded-full bg-[#FF3B30] text-white shadow-[0_8px_24px_rgba(255,59,48,0.35)] transition hover:brightness-110 active:scale-95 disabled:opacity-60 sm:h-[92px] sm:w-[92px]"
                     title={t("挂断")}
                   >
                     <CallDismissRegular className="text-[32px] sm:text-[36px]" />
@@ -579,7 +579,7 @@ export default function PhonePage() {
                   <button
                     type="button"
                     onClick={() => setInCallKeypadOpen(false)}
-                    className="flex h-[clamp(64px,9.2dvh,84px)] w-[clamp(64px,9.2dvh,84px)] items-center justify-center rounded-full text-sm font-medium text-gray-600 transition hover:bg-gray-200/60 active:scale-95 dark:text-gray-300 dark:hover:bg-white/10 sm:h-[92px] sm:w-[92px]"
+                    className="flex h-[clamp(68px,10.2dvh,88px)] w-[clamp(68px,10.2dvh,88px)] items-center justify-center rounded-full text-sm font-medium text-gray-600 transition hover:bg-gray-200/60 active:scale-95 dark:text-gray-300 dark:hover:bg-white/10 sm:h-[92px] sm:w-[92px]"
                   >
                     {t("隐藏")}
                   </button>
@@ -716,7 +716,7 @@ export default function PhonePage() {
             )
           ) : (
             /* iOS Keypad View */
-            <div className="flex flex-col items-center lg:mt-6">
+            <div className="flex min-h-0 flex-1 flex-col items-center justify-center lg:mt-6 lg:flex-none lg:justify-start">
               <input
                 type="tel"
                 value={dialNumber}
@@ -725,70 +725,72 @@ export default function PhonePage() {
                   if (e.key === "Enter") void handleDial();
                 }}
                 placeholder={t("输入号码")}
-                className="mb-4 w-full bg-transparent text-center text-3xl font-normal tracking-tight text-gray-900 tabular-nums outline-none placeholder:text-gray-300 dark:text-white dark:placeholder:text-gray-600 sm:mb-8 lg:mb-10"
+                className="mb-8 w-full bg-transparent text-center text-3xl font-normal tracking-tight text-gray-900 tabular-nums outline-none placeholder:text-gray-300 dark:text-white dark:placeholder:text-gray-600 sm:mb-9 lg:mb-10"
               />
 
-              <div className="grid grid-cols-3 gap-x-4 gap-y-3 sm:gap-x-6 sm:gap-y-5">
-                {KEYPAD_ROWS.flat().map((k) => (
-                  <button
-                    key={k.digit}
-                    type="button"
-                    onClick={() => pressDigit(k.digit)}
-                    onContextMenu={(e) => {
-                      if (k.digit === "0") {
-                        e.preventDefault();
-                        pressDigit("+");
-                      }
-                    }}
-                    className={iosKey}
-                  >
-                    <span
-                      className={`text-[30px] font-light leading-none tabular-nums sm:text-[38px] ${
-                        k.digit === "*" ? "translate-y-[5px]" : ""
-                      }`}
+              <div className="flex flex-col items-center">
+                <div className="grid grid-cols-3 gap-x-[clamp(16px,5.5vw,26px)] gap-y-[clamp(12px,2dvh,20px)] sm:gap-x-6 sm:gap-y-5">
+                  {KEYPAD_ROWS.flat().map((k) => (
+                    <button
+                      key={k.digit}
+                      type="button"
+                      onClick={() => pressDigit(k.digit)}
+                      onContextMenu={(e) => {
+                        if (k.digit === "0") {
+                          e.preventDefault();
+                          pressDigit("+");
+                        }
+                      }}
+                      className={iosKey}
                     >
-                      {k.digit}
-                    </span>
-                    {k.sub ? (
-                      <span className="mt-1 text-[10px] font-semibold tracking-[0.16em] text-gray-500 dark:text-gray-400">
-                        {k.sub}
+                      <span
+                        className={`text-[32px] font-light leading-none tabular-nums sm:text-[38px] ${
+                          k.digit === "*" ? "translate-y-[5px]" : ""
+                        }`}
+                      >
+                        {k.digit}
                       </span>
-                    ) : null}
-                  </button>
-                ))}
-              </div>
+                      {k.sub ? (
+                        <span className="mt-1 text-[10px] font-semibold tracking-[0.16em] text-gray-500 dark:text-gray-400">
+                          {k.sub}
+                        </span>
+                      ) : null}
+                    </button>
+                  ))}
+                </div>
 
-              <div className="mt-4 grid w-[256px] grid-cols-3 items-center justify-items-center gap-x-4 sm:mt-6 sm:w-[324px] sm:gap-x-6">
-                <button
-                  type="button"
-                  onClick={() => pressDigit("+")}
-                  className="flex h-[clamp(64px,9.2dvh,84px)] w-[clamp(64px,9.2dvh,84px)] items-center justify-center rounded-full text-[30px] font-light text-gray-500 transition hover:bg-gray-200/60 active:scale-95 dark:text-gray-400 dark:hover:bg-white/10 sm:h-[92px] sm:w-[92px] sm:text-[32px]"
-                  title="+"
-                >
-                  +
-                </button>
-                <button
-                  type="button"
-                  disabled={busy || !selectedLine?.ready}
-                  onClick={() => void handleDial()}
-                  className="flex h-[clamp(64px,9.2dvh,84px)] w-[clamp(64px,9.2dvh,84px)] items-center justify-center rounded-full bg-[#34C759] text-white shadow-[0_8px_24px_rgba(52,199,89,0.35)] transition hover:brightness-105 active:scale-95 disabled:opacity-45 sm:h-[92px] sm:w-[92px]"
-                  title={t("拨打")}
-                >
-                  <CallRegular className="text-[32px] sm:text-[36px]" />
-                </button>
-                {dialNumber ? (
+                <div className="mt-[clamp(12px,2dvh,20px)] grid w-fit grid-cols-3 items-center justify-items-center gap-x-[clamp(16px,5.5vw,26px)] sm:mt-6 sm:gap-x-6">
                   <button
                     type="button"
-                    onClick={() => setDialNumber((prev) => prev.slice(0, -1))}
-                    onDoubleClick={() => setDialNumber("")}
-                    className="flex h-[clamp(64px,9.2dvh,84px)] w-[clamp(64px,9.2dvh,84px)] items-center justify-center rounded-full text-gray-500 transition hover:bg-gray-200/60 active:scale-95 dark:text-gray-400 dark:hover:bg-white/10 sm:h-[92px] sm:w-[92px]"
-                    title={t("退格")}
+                    onClick={() => pressDigit("+")}
+                    className="flex h-[clamp(72px,10.8dvh,92px)] w-[clamp(72px,10.8dvh,92px)] items-center justify-center rounded-full text-[30px] font-light text-gray-500 transition hover:bg-gray-200/60 active:scale-95 dark:text-gray-400 dark:hover:bg-white/10 sm:h-[92px] sm:w-[92px] sm:text-[32px]"
+                    title="+"
                   >
-                    <BackspaceRegular className="text-[28px] sm:text-[30px]" />
+                    +
                   </button>
-                ) : (
-                  <div className="h-[clamp(64px,9.2dvh,84px)] w-[clamp(64px,9.2dvh,84px)] sm:h-[92px] sm:w-[92px]" />
-                )}
+                  <button
+                    type="button"
+                    disabled={busy || !selectedLine?.ready}
+                    onClick={() => void handleDial()}
+                    className="flex h-[clamp(72px,10.8dvh,92px)] w-[clamp(72px,10.8dvh,92px)] items-center justify-center rounded-full bg-[#34C759] text-white shadow-[0_8px_24px_rgba(52,199,89,0.35)] transition hover:brightness-105 active:scale-95 disabled:opacity-45 sm:h-[92px] sm:w-[92px]"
+                    title={t("拨打")}
+                  >
+                    <CallRegular className="text-[32px] sm:text-[36px]" />
+                  </button>
+                  {dialNumber ? (
+                    <button
+                      type="button"
+                      onClick={() => setDialNumber((prev) => prev.slice(0, -1))}
+                      onDoubleClick={() => setDialNumber("")}
+                      className="flex h-[clamp(72px,10.8dvh,92px)] w-[clamp(72px,10.8dvh,92px)] items-center justify-center rounded-full text-gray-500 transition hover:bg-gray-200/60 active:scale-95 dark:text-gray-400 dark:hover:bg-white/10 sm:h-[92px] sm:w-[92px]"
+                      title={t("退格")}
+                    >
+                      <BackspaceRegular className="text-[28px] sm:text-[30px]" />
+                    </button>
+                  ) : (
+                    <div className="h-[clamp(72px,10.8dvh,92px)] w-[clamp(72px,10.8dvh,92px)] sm:h-[92px] sm:w-[92px]" />
+                  )}
+                </div>
               </div>
             </div>
           )}

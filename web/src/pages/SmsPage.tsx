@@ -634,10 +634,10 @@ export default function SmsPage() {
   return (
     <div
       ref={pageRef}
-      className="sms-page flex h-[calc(100dvh-168px-env(safe-area-inset-bottom))] min-h-0 flex-col overflow-hidden lg:h-[calc(100vh-140px)]"
+      className="sms-page flex h-[calc(100dvh-112px-env(safe-area-inset-bottom))] min-h-0 flex-col overflow-hidden lg:h-[calc(100vh-140px)]"
     >
       {!(isMobile && (selectedKey || newSmsOpen)) ? (
-        <div className="mb-3 flex items-center justify-between gap-3 pt-3 lg:pt-1">
+        <div className="mb-3 flex items-center justify-between gap-3 pt-1">
           {isMobile ? (
             <div className="min-w-0 max-w-[175px]">
               <Select

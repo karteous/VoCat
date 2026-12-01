@@ -6,6 +6,7 @@ import {
   DocumentTextRegular,
   GlobeRegular,
   MailRegular,
+  NavigationRegular,
   SendClockRegular,
   PanelLeftContractRegular,
   PanelLeftExpandRegular,
@@ -212,32 +213,43 @@ export function AuthenticatedShell({
             </div>
           </div>
           {menuList(false)}
-          <div className="absolute bottom-4 w-full px-3">{userCard()}</div>
+          <div className="absolute bottom-4 w-full space-y-2.5 px-3">
+            <div className="flex items-center justify-between px-1">
+              <VersionBadge />
+              <div className="flex items-center gap-2">
+                <LanguageSwitch />
+                <SwitchDark isDark={isDark} onToggle={onToggleTheme} />
+              </div>
+            </div>
+            {userCard()}
+          </div>
         </div>
       </Drawer>
 
       <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="ui-glass sticky top-0 z-10 flex h-14 shrink-0 items-center justify-between border-b border-gray-100 px-4 dark:border-white/5 sm:px-5">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={toggle}
-              aria-label={collapsed ? t("展开侧栏") : t("收起侧栏")}
-              className="rounded-lg px-2 py-1.5 text-gray-500 transition-colors hover:bg-black/5 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-200"
-            >
-              {!isMobile && !collapsed ? (
-                <PanelLeftContractRegular className="h-5 w-5" />
-              ) : (
-                <PanelLeftExpandRegular className="h-5 w-5" />
-              )}
-            </button>
-          </div>
-          <div className="flex items-center gap-3">
-            <VersionBadge />
-            <LanguageSwitch />
-            <SwitchDark isDark={isDark} onToggle={onToggleTheme} />
-          </div>
-        </header>
+        {!isMobile && (
+          <header className="ui-glass sticky top-0 z-10 flex h-14 shrink-0 items-center justify-between border-b border-gray-100 px-4 dark:border-white/5 sm:px-5">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={toggle}
+                aria-label={collapsed ? t("展开侧栏") : t("收起侧栏")}
+                className="rounded-lg px-2 py-1.5 text-gray-500 transition-colors hover:bg-black/5 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-200"
+              >
+                {!collapsed ? (
+                  <PanelLeftContractRegular className="h-5 w-5" />
+                ) : (
+                  <PanelLeftExpandRegular className="h-5 w-5" />
+                )}
+              </button>
+            </div>
+            <div className="flex items-center gap-3">
+              <VersionBadge />
+              <LanguageSwitch />
+              <SwitchDark isDark={isDark} onToggle={onToggleTheme} />
+            </div>
+          </header>
+        )}
         <main className="min-h-0 flex-1 overflow-auto bg-gray-50/50 p-4 dark:bg-transparent sm:p-6">
           <div className="main-inner mx-auto w-full">
             <ErrorBoundary title={t("页面渲染失败")}>
@@ -248,7 +260,7 @@ export function AuthenticatedShell({
         {isMobile && (
           <nav
             aria-label={t("底部导航")}
-            className="ui-glass grid shrink-0 grid-cols-4 border-t border-gray-200/70 px-2 pt-2 pb-[max(0.6rem,env(safe-area-inset-bottom))] dark:border-white/10"
+            className="ui-glass grid shrink-0 grid-cols-5 border-t border-gray-200/70 px-1 pt-2 pb-[max(0.6rem,env(safe-area-inset-bottom))] dark:border-white/10"
           >
             {[
               { to: "/phone", label: "电话", icon: CallRegular },
@@ -276,6 +288,15 @@ export function AuthenticatedShell({
                 </NavLink>
               );
             })}
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              aria-label={t("打开侧边栏")}
+              className="flex flex-col items-center justify-center gap-1 rounded-xl py-1.5 text-xs font-medium text-gray-500 transition-colors hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200"
+            >
+              <NavigationRegular className="h-6 w-6" />
+              <span className="truncate">{t("菜单")}</span>
+            </button>
           </nav>
         )}
       </div>
