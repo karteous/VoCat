@@ -77,11 +77,14 @@ func (s *Server) handleCallMedia(w http.ResponseWriter, r *http.Request, config 
 		defer closeMedia()
 	}
 	connection, err := websocket.Accept(w, r, &websocket.AcceptOptions{
-		CompressionMode: websocket.CompressionDisabled,
+		CompressionMode:    websocket.CompressionDisabled,
+		InsecureSkipVerify: true,
 	})
 	if err != nil {
+		s.logger.Warn("call media websocket accept failed", "device_id", config.ID, "call_id", callID, "error", err)
 		return true
 	}
+	s.logger.Info("call media websocket connected", "device_id", config.ID, "call_id", callID, "transport", transport)
 	connection.SetReadLimit(maxCallMediaMessage)
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
