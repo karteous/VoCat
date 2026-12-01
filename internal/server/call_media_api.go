@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"io"
 	"net/http"
@@ -100,13 +101,16 @@ func (s *Server) handleCallMedia(w http.ResponseWriter, r *http.Request, config 
 				downlink <- readErr
 				return
 			}
-			if !loggedDownlink {
-				loggedDownlink = true
-				s.logger.Info("call media downlink PCM active", "device_id", config.ID, "call_id", callID, "samples", len(samples))
-			}
 			payload := make([]byte, len(samples)*2)
 			for index, sample := range samples {
 				binary.LittleEndian.PutUint16(payload[index*2:], uint16(sample))
+			}
+			if !loggedDownlink {
+				loggedDownlink = true
+				previewLen := min(16, len(payload))
+				s.logger.Info("call media downlink PCM active",
+					"device_id", config.ID, "call_id", callID,
+					"samples", len(samples), "preview_hex", hex.EncodeToString(payload[:previewLen]))
 			}
 			if writeErr := connection.Write(ctx, websocket.MessageBinary, payload); writeErr != nil {
 				downlink <- writeErr

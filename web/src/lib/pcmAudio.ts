@@ -1,5 +1,6 @@
 const TARGET_SAMPLE_RATE = 8000;
 const RING_BUFFER_CAPACITY = 8000 * 2; // 2 seconds at 8 kHz
+const PLAYBACK_PREBUFFER_SAMPLES = 640; // 80 ms at 8 kHz
 
 export interface PcmAudioCallbacks {
   onStateChange?: (connected: boolean) => void;
@@ -21,6 +22,7 @@ export class PcmCallAudioBridge {
   private writePos = 0;
   private buffered = 0;
   private playPhase = 0;
+  private playing = false;
 
   private callbacks: PcmAudioCallbacks;
 
@@ -128,7 +130,12 @@ export class PcmCallAudioBridge {
       // 2. Downlink: upsample buffered 8 kHz samples to AudioContext sampleRate.
       const step = TARGET_SAMPLE_RATE / inputRate;
       for (let i = 0; i < outBuf.length; i++) {
+        if (!this.playing) {
+          outBuf[i] = 0;
+          continue;
+        }
         if (this.buffered <= 0) {
+          this.playing = false;
           outBuf[i] = 0;
           continue;
         }
@@ -163,6 +170,9 @@ export class PcmCallAudioBridge {
       this.writePos = (this.writePos + 1) % RING_BUFFER_CAPACITY;
       this.buffered++;
     }
+    if (!this.playing && this.buffered >= PLAYBACK_PREBUFFER_SAMPLES) {
+      this.playing = true;
+    }
   }
 
   stop() {
@@ -196,6 +206,7 @@ export class PcmCallAudioBridge {
     this.writePos = 0;
     this.buffered = 0;
     this.playPhase = 0;
+    this.playing = false;
     this.callbacks.onStateChange?.(false);
   }
 }

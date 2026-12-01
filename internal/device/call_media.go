@@ -15,8 +15,8 @@ import (
 )
 
 const (
-	// 160 samples @ 8 kHz = 20 ms per frame (320 bytes of signed 16-bit LE PCM).
-	cellularPCMFrameSamples = 160
+	// 320 samples @ 8 kHz = 40 ms per frame (640 bytes of signed 16-bit LE PCM).
+	cellularPCMFrameSamples = 320
 	cellularPCMFrameBytes   = cellularPCMFrameSamples * 2
 )
 
@@ -85,6 +85,8 @@ func (manager *Manager) OpenCellularCallMedia(ctx context.Context, id string) (C
 		return nil, fmt.Errorf("open NMEA PCM audio port %s: %w", nmeaPath, err)
 	}
 	_ = port.SetReadTimeout(100 * time.Millisecond)
+	_ = port.ResetInputBuffer()
+	_ = port.ResetOutputBuffer()
 
 	session := &cellularCallMedia{
 		manager:    manager,
