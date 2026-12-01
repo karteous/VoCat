@@ -343,7 +343,20 @@ func (manager *Manager) readSnapshotWithOperatorProfile(
 				snapshot.Band = "B" + band
 			}
 		}
-	} else if zxic {
+	} else if response, ok := optional(`AT+QENG="servingcell"`); ok {
+		metrics := parseQENG(response)
+		servingPLMN = metrics.PLMN
+		snapshot.AccessTech = metrics.AccessTech
+		snapshot.Band = metrics.Band
+		snapshot.Channel = metrics.Channel
+		snapshot.RSRP = metrics.RSRP
+		snapshot.RSRQ = metrics.RSRQ
+		snapshot.SINR = metrics.SINR
+		if metrics.RSSI != nil {
+			snapshot.RSSIDBm = metrics.RSSI
+		}
+	}
+	if zxic && snapshot.RSRP == nil {
 		if response, ok := optional("AT+CESQ"); ok {
 			rsrp, rsrq := parseCESQ(response)
 			if rsrp != nil {
@@ -363,18 +376,6 @@ func (manager *Manager) readSnapshotWithOperatorProfile(
 		}
 		if snapshot.SignalPercent == nil && snapshot.RSRP != nil {
 			snapshot.SignalPercent = intPointer(rsrpToPercent(*snapshot.RSRP))
-		}
-	} else if response, ok := optional(`AT+QENG="servingcell"`); ok {
-		metrics := parseQENG(response)
-		servingPLMN = metrics.PLMN
-		snapshot.AccessTech = metrics.AccessTech
-		snapshot.Band = metrics.Band
-		snapshot.Channel = metrics.Channel
-		snapshot.RSRP = metrics.RSRP
-		snapshot.RSRQ = metrics.RSRQ
-		snapshot.SINR = metrics.SINR
-		if metrics.RSSI != nil {
-			snapshot.RSSIDBm = metrics.RSSI
 		}
 	}
 	if operatorProfile == nil {

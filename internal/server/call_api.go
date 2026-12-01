@@ -162,7 +162,16 @@ func (s *Server) handleCallAction(w http.ResponseWriter, r *http.Request, config
 		return true
 	}
 	operationContext, cancel := context.WithTimeout(r.Context(), 20*time.Second)
-	response, err := s.devices.ExecuteAT(operationContext, physicalID, command)
+	var response modem.Response
+	var err error
+	if action == "hangup" {
+		response, err = s.devices.ExecuteAT(operationContext, physicalID, "AT+CHUP")
+		if err != nil || !strings.EqualFold(strings.TrimSpace(response.Final), "OK") {
+			response, err = s.devices.ExecuteAT(operationContext, physicalID, "ATH")
+		}
+	} else {
+		response, err = s.devices.ExecuteAT(operationContext, physicalID, command)
+	}
 	cancel()
 	if err != nil {
 		s.writeDeviceError(w, err)

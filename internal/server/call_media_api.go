@@ -10,36 +10,71 @@ import (
 
 	"github.com/coder/websocket"
 
+	"vocat/internal/device"
 	"vocat/internal/store"
 )
 
 const maxCallMediaMessage = 16 << 10
 
+type callMediaStream interface {
+	ReadPCM(ctx context.Context) ([]int16, error)
+	WritePCM(samples []int16) error
+}
+
+// CellularCallMediaController opens a USB PCM audio stream on a cellular modem.
+type CellularCallMediaController interface {
+	OpenCellularCallMedia(ctx context.Context, id string) (device.CallMediaSession, error)
+}
+
 // handleCallMedia upgrades an authenticated same-origin request to a binary
 // PCM bridge. Each WebSocket message contains little-endian signed 16-bit,
-// 8 kHz, mono samples. RTP and codec details remain inside the IMS provider.
+// 8 kHz, mono samples.
 func (s *Server) handleCallMedia(w http.ResponseWriter, r *http.Request, config store.Device) bool {
 	if !requireMethod(w, r, http.MethodGet) {
 		return true
 	}
-	if s.callTransport(config.ID) != "vowifi" {
-		writeError(w, http.StatusNotImplemented, "call_media_unavailable", "browser audio is only available for an active VoWiFi IMS call")
-		return true
-	}
+	transport := s.callTransport(config.ID)
 	callID := strings.TrimSpace(r.URL.Query().Get("call_id"))
 	if callID == "" || len(callID) > 256 {
 		writeError(w, http.StatusBadRequest, "invalid_call_id", "call_id is required")
 		return true
 	}
-	controller, ok := s.vowifi.(VoWiFiCallMediaController)
-	if !ok {
-		writeError(w, http.StatusNotImplemented, "call_media_unavailable", "the active IMS session does not expose RTP media")
-		return true
+
+	var media callMediaStream
+	var closeMedia func()
+	if transport == "vowifi" {
+		controller, ok := s.vowifi.(VoWiFiCallMediaController)
+		if !ok {
+			writeError(w, http.StatusNotImplemented, "call_media_unavailable", "the active IMS session does not expose RTP media")
+			return true
+		}
+		vowifiMedia, err := controller.CallMedia(r.Context(), config.ID, callID)
+		if err != nil {
+			writeError(w, http.StatusConflict, "call_media_unavailable", err.Error())
+			return true
+		}
+		media = vowifiMedia
+	} else {
+		_, physicalID, present := s.physicalForConfig(config)
+		if !present {
+			writeError(w, http.StatusNotFound, "device_not_found", "physical device is not connected")
+			return true
+		}
+		controller, ok := s.devices.(CellularCallMediaController)
+		if !ok {
+			writeError(w, http.StatusNotImplemented, "call_media_unavailable", "browser audio is not supported by this device controller")
+			return true
+		}
+		cellMedia, err := controller.OpenCellularCallMedia(r.Context(), physicalID)
+		if err != nil {
+			writeError(w, http.StatusConflict, "call_media_unavailable", err.Error())
+			return true
+		}
+		media = cellMedia
+		closeMedia = func() { _ = cellMedia.Close() }
 	}
-	media, err := controller.CallMedia(r.Context(), config.ID, callID)
-	if err != nil {
-		writeError(w, http.StatusConflict, "call_media_unavailable", err.Error())
-		return true
+	if closeMedia != nil {
+		defer closeMedia()
 	}
 	connection, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 		CompressionMode: websocket.CompressionDisabled,
