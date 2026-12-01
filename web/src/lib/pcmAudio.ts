@@ -2,6 +2,21 @@ const TARGET_SAMPLE_RATE = 8000;
 const RING_BUFFER_CAPACITY = 8000 * 2; // 2 seconds at 8 kHz
 const PLAYBACK_PREBUFFER_SAMPLES = 640; // 80 ms at 8 kHz
 
+const INBAND_DTMF_FREQS: Record<string, [number, number]> = {
+  "1": [697, 1209],
+  "2": [697, 1336],
+  "3": [697, 1477],
+  "4": [770, 1209],
+  "5": [770, 1336],
+  "6": [770, 1477],
+  "7": [852, 1209],
+  "8": [852, 1336],
+  "9": [852, 1477],
+  "*": [941, 1209],
+  "0": [941, 1336],
+  "#": [941, 1477],
+};
+
 export interface PcmAudioCallbacks {
   onStateChange?: (connected: boolean) => void;
   onError?: (message: string) => void;
@@ -23,6 +38,7 @@ export class PcmCallAudioBridge {
   private buffered = 0;
   private playPhase = 0;
   private playing = false;
+  private dtmfQueue: number[] = [];
 
   private callbacks: PcmAudioCallbacks;
 
@@ -32,6 +48,22 @@ export class PcmCallAudioBridge {
 
   setMuted(muted: boolean) {
     this.muted = muted;
+  }
+
+  sendDtmf(digit: string) {
+    const pair = INBAND_DTMF_FREQS[digit];
+    if (!pair) return;
+    const toneSamples = Math.floor(TARGET_SAMPLE_RATE * 0.14); // 140 ms tone
+    const gapSamples = Math.floor(TARGET_SAMPLE_RATE * 0.04); // 40 ms silence gap
+    const [f1, f2] = pair;
+    for (let i = 0; i < toneSamples; i++) {
+      const t = i / TARGET_SAMPLE_RATE;
+      const sample = 0.35 * (Math.sin(2 * Math.PI * f1 * t) + Math.sin(2 * Math.PI * f2 * t));
+      this.dtmfQueue.push(sample);
+    }
+    for (let i = 0; i < gapSamples; i++) {
+      this.dtmfQueue.push(0);
+    }
   }
 
   isConnected(): boolean {
@@ -109,13 +141,22 @@ export class PcmCallAudioBridge {
       const outBuf = event.outputBuffer.getChannelData(0);
 
       // 1. Uplink: downsample microphone to 8 kHz 16-bit signed PCM and send.
-      if (ws.readyState === WebSocket.OPEN && !this.muted) {
+      // Even when muted, queued in-band DTMF tones are still transmitted.
+      if (ws.readyState === WebSocket.OPEN && (!this.muted || this.dtmfQueue.length > 0)) {
         const outCount = Math.floor((inBuf.length - micPhase) / ratio);
         if (outCount > 0) {
           const pcm = new Int16Array(outCount);
           for (let i = 0; i < outCount; i++) {
-            const idx = Math.min(inBuf.length - 1, Math.floor(micPhase));
-            const s = Math.max(-1, Math.min(1, inBuf[idx]));
+            let s: number;
+            if (this.dtmfQueue.length > 0) {
+              s = this.dtmfQueue.shift() ?? 0;
+            } else if (!this.muted) {
+              const idx = Math.min(inBuf.length - 1, Math.floor(micPhase));
+              s = inBuf[idx];
+            } else {
+              s = 0;
+            }
+            s = Math.max(-1, Math.min(1, s));
             pcm[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
             micPhase += ratio;
           }
@@ -207,6 +248,7 @@ export class PcmCallAudioBridge {
     this.buffered = 0;
     this.playPhase = 0;
     this.playing = false;
+    this.dtmfQueue = [];
     this.callbacks.onStateChange?.(false);
   }
 }

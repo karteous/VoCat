@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDownLeftRegular,
+  ArrowDownloadRegular,
   ArrowSyncRegular,
   ArrowUpRightRegular,
   BackspaceRegular,
   CallDismissRegular,
   CallRegular,
   DeleteRegular,
-  ArrowDownloadRegular,
   MicOffRegular,
   MicRegular,
   RecordRegular,
@@ -16,8 +16,8 @@ import {
 import { api } from "../api";
 import { useI18n } from "../lib/i18n";
 import { PcmCallAudioBridge } from "../lib/pcmAudio";
-import { message } from "../components/ui";
-import type { DevicesResponse, DeviceListItem } from "../types";
+import { Select, message } from "../components/ui";
+import type { DeviceListItem, DevicesResponse } from "../types";
 
 interface NormalizedCall {
   id: string;
@@ -85,7 +85,9 @@ function playDtmfTone(digit: string) {
   const pair = DTMF_FREQS[digit];
   if (!pair) return;
   try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     const ctx = new AudioCtx();
     const osc1 = ctx.createOscillator();
     const osc2 = ctx.createOscillator();
@@ -103,7 +105,7 @@ function playDtmfTone(digit: string) {
     osc2.stop(ctx.currentTime + 0.12);
     window.setTimeout(() => void ctx.close().catch(() => {}), 200);
   } catch {
-    // Ignore audio context autoplay restrictions.
+    // Ignore autoplay restrictions.
   }
 }
 
@@ -193,6 +195,8 @@ export default function PhonePage() {
   const [recordsLoading, setRecordsLoading] = useState(false);
   const [filter, setFilter] = useState<"all" | "outbound" | "inbound" | "recording">("all");
   const [mobileTab, setMobileTab] = useState<"dialer" | "history">("dialer");
+  const [inCallKeypadOpen, setInCallKeypadOpen] = useState(false);
+  const [dtmfHistory, setDtmfHistory] = useState("");
 
   const bridgeRef = useRef<PcmCallAudioBridge | null>(null);
   const activeRecordIdRef = useRef<number>(0);
@@ -203,6 +207,38 @@ export default function PhonePage() {
   );
   const selectedLine = selectedDevice ? deviceLineInfo(selectedDevice) : null;
   const activeCall = calls[0] ?? null;
+
+  const lineOptions = useMemo(
+    () =>
+      devices.map((d) => {
+        const info = deviceLineInfo(d);
+        const statusText = info.offline
+          ? t("离线")
+          : info.flightBlocked
+            ? t("飞行")
+            : info.vowifiReady
+              ? "VoWiFi"
+              : "VoLTE";
+        return {
+          value: d.id,
+          label: (
+            <span className="flex w-full items-center justify-between gap-2">
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${info.ready ? "bg-[#34C759]" : "bg-gray-400"}`} />
+                <span className="truncate font-medium">{info.label}</span>
+                {info.localNumber ? (
+                  <span className="truncate text-xs text-gray-500 tabular-nums dark:text-gray-400">
+                    {info.localNumber}
+                  </span>
+                ) : null}
+              </span>
+              <span className="flex-shrink-0 text-[11px] font-medium text-gray-400">{statusText}</span>
+            </span>
+          ),
+        };
+      }),
+    [devices, t],
+  );
 
   const loadDevices = useCallback(async () => {
     try {
@@ -288,7 +324,7 @@ export default function PhonePage() {
         void loadRecords();
       }
     } catch {
-      // Ignore capability/transient poll errors.
+      // Ignore transient poll errors.
     }
   }, [loadRecords, selectedDevice, selectedLine?.ready, stopAudio]);
 
@@ -306,6 +342,13 @@ export default function PhonePage() {
     }
     setElapsedSec(0);
   }, [activeCall?.state, activeCall?.id]);
+
+  useEffect(() => {
+    if (!activeCall) {
+      setInCallKeypadOpen(false);
+      setDtmfHistory("");
+    }
+  }, [activeCall]);
 
   useEffect(() => () => stopAudio(), [stopAudio]);
 
@@ -388,7 +431,6 @@ export default function PhonePage() {
     try {
       await api(`/call-records/${id}`, { method: "DELETE" });
       setRecords((prev) => prev.filter((r) => r.id !== id));
-      message.success(t("已删除通话记录"));
     } catch (err) {
       message.error(err instanceof Error ? err.message : t("删除失败"));
     }
@@ -405,6 +447,18 @@ export default function PhonePage() {
     setDialNumber((prev) => prev + digit);
   };
 
+  const handleInCallDtmf = (digit: string) => {
+    playDtmfTone(digit);
+    setDtmfHistory((prev) => prev + digit);
+    bridgeRef.current?.sendDtmf(digit);
+    if (selectedDevice) {
+      void api(`/devices/${encodeURIComponent(selectedDevice.id)}/calls/dtmf`, {
+        method: "POST",
+        body: { digit },
+      }).catch(() => {});
+    }
+  };
+
   const filteredRecords = useMemo(() => {
     return records.filter((r) => {
       if (filter === "outbound") return r.direction === "outbound";
@@ -414,240 +468,267 @@ export default function PhonePage() {
     });
   }, [records, filter]);
 
-  const glassCard =
-    "relative overflow-hidden rounded-[32px] border border-white/40 bg-white/65 shadow-[0_24px_60px_-15px_rgba(15,23,42,0.12),inset_0_1px_1px_rgba(255,255,255,0.7)] backdrop-blur-2xl dark:border-white/15 dark:bg-slate-900/55 dark:shadow-[0_24px_60px_-15px_rgba(0,0,0,0.55),inset_0_1px_1px_rgba(255,255,255,0.12)]";
-
-  const glassKey =
-    "flex h-[68px] w-[68px] flex-col items-center justify-center rounded-full border border-white/50 bg-white/55 text-slate-900 shadow-[0_6px_20px_rgba(15,23,42,0.06),inset_0_1px_1px_rgba(255,255,255,0.8)] backdrop-blur-xl transition-all duration-150 hover:bg-white/80 active:scale-90 dark:border-white/15 dark:bg-white/10 dark:text-white dark:shadow-[0_6px_20px_rgba(0,0,0,0.35),inset_0_1px_1px_rgba(255,255,255,0.18)] dark:hover:bg-white/20 select-none";
+  const iosKey =
+    "flex h-[clamp(64px,9.2dvh,84px)] w-[clamp(64px,9.2dvh,84px)] sm:h-[92px] sm:w-[92px] flex-col items-center justify-center rounded-full bg-gray-200/75 text-gray-900 transition-all duration-150 hover:bg-gray-300/80 active:scale-95 dark:bg-white/[0.11] dark:text-white dark:hover:bg-white/[0.18] select-none";
 
   return (
-    <div className="relative mx-auto max-w-[1280px] space-y-5 pb-8">
-      {/* iOS 27 Ambient Liquid Backdrop */}
-      <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden opacity-45 dark:opacity-30">
-        <div className="absolute -left-24 top-10 h-96 w-96 rounded-full bg-sky-300/40 blur-[110px] dark:bg-sky-600/25" />
-        <div className="absolute right-0 top-1/4 h-96 w-96 rounded-full bg-emerald-300/35 blur-[120px] dark:bg-emerald-600/20" />
-        <div className="absolute bottom-0 left-1/3 h-80 w-80 rounded-full bg-indigo-300/30 blur-[110px] dark:bg-indigo-600/20" />
-      </div>
-
-      {/* Header + Line Selector (Choose Number) */}
-      <div className={`${glassCard} p-4 sm:p-5`}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-white">
-              {t("电话")}
-            </h1>
-            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              {t("选择本机号码线路拨打或接听，通话自动混音录制")}
-            </p>
-          </div>
-          {/* Mobile Tab Switcher */}
-          <div className="flex rounded-full border border-white/40 bg-slate-200/60 p-1 backdrop-blur-xl dark:border-white/10 dark:bg-white/10 lg:hidden">
-            <button
-              type="button"
-              onClick={() => setMobileTab("dialer")}
-              className={`rounded-full px-4 py-1.5 text-xs font-medium transition ${
-                mobileTab === "dialer"
-                  ? "bg-white text-slate-900 shadow-sm dark:bg-white/20 dark:text-white"
-                  : "text-slate-600 dark:text-slate-300"
-              }`}
-            >
-              {t("拨号键盘")}
-            </button>
-            <button
-              type="button"
-              onClick={() => setMobileTab("history")}
-              className={`rounded-full px-4 py-1.5 text-xs font-medium transition ${
-                mobileTab === "history"
-                  ? "bg-white text-slate-900 shadow-sm dark:bg-white/20 dark:text-white"
-                  : "text-slate-600 dark:text-slate-300"
-              }`}
-            >
-              {t("通话记录")}
-            </button>
-          </div>
+    <div className="mx-auto flex h-[calc(100dvh-168px-env(safe-area-inset-bottom))] min-h-0 max-w-[1160px] flex-col gap-3 overflow-hidden lg:block lg:h-auto lg:space-y-4 lg:overflow-visible">
+      {/* Mobile Top Bar: Line Selector (left) + Segmented Switcher (right) */}
+      <div className="flex shrink-0 items-center justify-between gap-3 pt-1 lg:hidden">
+        <div className="min-w-0 max-w-[175px]">
+          <Select
+            value={selectedDevice?.id || ""}
+            onChange={(val) => setSelectedDeviceId(val)}
+            options={lineOptions}
+            placeholder={t("选择线路")}
+            disabled={devices.length === 0 || Boolean(activeCall)}
+            className="!w-auto [&>button]:h-[34px] [&>button]:w-auto [&>button]:max-w-full [&>button]:rounded-full [&>button]:border-transparent [&>button]:bg-gray-200/75 [&>button]:px-3 [&>button]:text-xs dark:[&>button]:bg-white/10 dark:[&>button]:hover:bg-white/15"
+          />
         </div>
-
-        {/* Horizontal iOS 27 Line Pills */}
-        <div className="mt-4 flex gap-2.5 overflow-x-auto pb-1">
-          {devices.length === 0 ? (
-            <div className="text-xs text-slate-500 dark:text-slate-400">{t("暂无可用设备线路")}</div>
-          ) : (
-            devices.map((d) => {
-              const info = deviceLineInfo(d);
-              const active = selectedDevice?.id === d.id;
-              return (
-                <button
-                  key={d.id}
-                  type="button"
-                  onClick={() => setSelectedDeviceId(d.id)}
-                  className={`flex min-w-[185px] flex-shrink-0 items-center justify-between gap-3 rounded-2xl border px-3.5 py-2.5 text-left transition-all ${
-                    active
-                      ? "border-sky-400/70 bg-sky-500/15 shadow-[0_4px_16px_rgba(14,165,233,0.18)] dark:border-sky-400/50 dark:bg-sky-400/20"
-                      : "border-white/40 bg-white/45 hover:bg-white/70 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10"
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className={`h-2 w-2 rounded-full ${
-                          info.ready ? "bg-emerald-500 shadow-[0_0_8px_#10b981]" : "bg-slate-400"
-                        }`}
-                      />
-                      <span className="truncate text-xs font-semibold text-slate-900 dark:text-white">
-                        {info.label}
-                      </span>
-                    </div>
-                    <div className="mt-0.5 truncate font-mono text-[11px] text-slate-600 dark:text-slate-300">
-                      {info.localNumber || info.carrier || d.id}
-                    </div>
-                  </div>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                      info.offline
-                        ? "bg-slate-200/80 text-slate-500 dark:bg-white/10 dark:text-slate-400"
-                        : info.flightBlocked
-                          ? "bg-amber-500/15 text-amber-600 dark:text-amber-300"
-                          : info.vowifiReady
-                            ? "bg-sky-500/15 text-sky-600 dark:text-sky-300"
-                            : "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300"
-                    }`}
-                  >
-                    {info.offline
-                      ? t("离线")
-                      : info.flightBlocked
-                        ? t("飞行")
-                        : info.vowifiReady
-                          ? "VoWiFi"
-                          : "VoLTE"}
-                  </span>
-                </button>
-              );
-            })
-          )}
+        <div className="inline-flex shrink-0 rounded-full bg-gray-200/75 p-1 dark:bg-white/10">
+          <button
+            type="button"
+            onClick={() => setMobileTab("dialer")}
+            className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
+              mobileTab === "dialer"
+                ? "bg-white text-gray-900 shadow-sm dark:bg-white/20 dark:text-white"
+                : "text-gray-600 dark:text-gray-300"
+            }`}
+          >
+            {t("键盘")}
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileTab("history")}
+            className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
+              mobileTab === "history"
+                ? "bg-white text-gray-900 shadow-sm dark:bg-white/20 dark:text-white"
+                : "text-gray-600 dark:text-gray-300"
+            }`}
+          >
+            {t("最近通话")}
+          </button>
         </div>
       </div>
 
-      {/* Main 2-Column Workspace */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[380px_minmax(0,1fr)]">
-        {/* Left: iOS 27 Dialer / Active Call Card */}
-        <div className={`${glassCard} flex flex-col justify-between p-6 ${mobileTab === "history" ? "hidden lg:flex" : "flex"}`}>
+      {/* Main 2-Column iOS Phone Workspace */}
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-5 lg:grid-cols-[400px_minmax(0,1fr)]">
+        {/* Left: iOS Dialer / In-Call Card */}
+        <div className={`ui-card flex min-h-0 flex-col justify-center overflow-hidden px-4 py-4 sm:p-6 lg:justify-between ${mobileTab === "history" ? "hidden lg:flex" : "flex"}`}>
+          {/* Unified Line Selector (hidden during active call and on mobile where top bar shows it) */}
+          {!activeCall ? (
+            <div className="mx-auto hidden w-full max-w-[300px] lg:block">
+              <Select
+                value={selectedDevice?.id || ""}
+                onChange={(val) => setSelectedDeviceId(val)}
+                options={lineOptions}
+                placeholder={t("选择线路")}
+                disabled={devices.length === 0}
+              />
+            </div>
+          ) : null}
+
           {activeCall ? (
-            /* Immersive In-Call / Incoming View */
-            <div className="flex min-h-[470px] flex-col items-center justify-between py-4 text-center">
-              <div className="space-y-2">
-                <div className="inline-flex items-center gap-2 rounded-full border border-white/40 bg-white/50 px-3 py-1 text-xs font-medium text-slate-700 backdrop-blur-md dark:border-white/15 dark:bg-white/10 dark:text-slate-200">
-                  <span>{selectedLine?.label}</span>
-                  <span>·</span>
-                  <span>{selectedLine?.vowifiReady ? "VoWiFi" : "VoLTE"}</span>
-                </div>
-                <div className="pt-2 font-mono text-3xl font-light tracking-tight text-slate-900 dark:text-white">
-                  {activeCall.number}
-                </div>
-                <div className="text-sm font-medium text-slate-500 dark:text-slate-300">
-                  {activeCall.state === "ringing"
-                    ? t("来电振铃...")
-                    : activeCall.state === "dialing"
-                      ? t("正在拨号...")
-                      : activeCall.state === "alerting"
-                        ? t("对方响铃中...")
-                        : formatDuration(elapsedSec)}
-                </div>
-                {audioConnected ? (
-                  <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-rose-500/15 px-3 py-1 text-xs font-medium text-rose-600 dark:text-rose-300">
-                    <span className="h-2 w-2 animate-pulse rounded-full bg-rose-500" />
-                    <RecordRegular className="text-sm" />
-                    <span>{t("自动录音中")}</span>
+            /* iOS In-Call / Incoming View */
+            inCallKeypadOpen ? (
+              <div className="flex flex-col items-center lg:mt-4">
+                <div className="mb-4 text-center sm:mb-7">
+                  <div className="min-h-[32px] text-2xl font-normal tracking-tight text-gray-900 tabular-nums dark:text-white">
+                    {dtmfHistory || activeCall.number}
                   </div>
-                ) : null}
-              </div>
+                  <div className="mt-0.5 text-xs text-gray-500 tabular-nums dark:text-gray-400">
+                    {activeCall.state === "active" ? formatDuration(elapsedSec) : t("通话中")}
+                  </div>
+                </div>
 
-              {/* Action Controls */}
-              <div className="flex items-center justify-center gap-5">
-                {activeCall.state === "active" || audioConnected ? (
-                  <button
-                    type="button"
-                    onClick={toggleMute}
-                    className={`${glassKey} !h-16 !w-16 ${
-                      muted ? "!bg-slate-900 !text-white dark:!bg-white dark:!text-slate-900" : ""
-                    }`}
-                    title={muted ? t("取消静音") : t("静音")}
-                  >
-                    {muted ? <MicOffRegular className="text-2xl" /> : <MicRegular className="text-2xl" />}
-                    <span className="mt-0.5 text-[10px]">{muted ? t("已静音") : t("静音")}</span>
-                  </button>
-                ) : null}
-
-                {activeCall.state === "active" && !audioConnected && selectedDevice ? (
-                  <button
-                    type="button"
-                    onClick={() => void startAudio(selectedDevice.id, activeCall.id, activeRecordIdRef.current)}
-                    className={`${glassKey} !h-16 !w-16`}
-                  >
-                    <Speaker2Regular className="text-2xl" />
-                    <span className="mt-0.5 text-[10px]">{t("连语音")}</span>
-                  </button>
-                ) : null}
-              </div>
-
-              <div className="flex items-center justify-center gap-8">
-                {activeCall.state === "ringing" ? (
-                  <>
+                <div className="grid grid-cols-3 gap-x-4 gap-y-3 sm:gap-x-6 sm:gap-y-5">
+                  {KEYPAD_ROWS.flat().map((k) => (
                     <button
+                      key={k.digit}
                       type="button"
-                      disabled={busy}
-                      onClick={() => void handleHangup()}
-                      className="flex h-[70px] w-[70px] items-center justify-center rounded-full bg-[#FF3B30] text-white shadow-[0_10px_28px_rgba(255,59,48,0.45)] transition hover:brightness-110 active:scale-90 disabled:opacity-60"
-                      title={t("拒接")}
+                      onClick={() => handleInCallDtmf(k.digit)}
+                      className={iosKey}
                     >
-                      <CallDismissRegular className="text-3xl" />
+                      <span
+                        className={`text-[36px] font-light leading-none tabular-nums sm:text-[38px] ${
+                          k.digit === "*" ? "translate-y-[5px]" : ""
+                        }`}
+                      >
+                        {k.digit}
+                      </span>
+                      {k.sub ? (
+                        <span className="mt-1 text-[10px] font-semibold tracking-[0.16em] text-gray-500 dark:text-gray-400">
+                          {k.sub}
+                        </span>
+                      ) : null}
                     </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleAnswer()}
-                      className="flex h-[70px] w-[70px] items-center justify-center rounded-full bg-[#34C759] text-white shadow-[0_10px_28px_rgba(52,199,89,0.45)] transition hover:brightness-110 active:scale-90 disabled:opacity-60"
-                      title={t("接听")}
-                    >
-                      <CallRegular className="text-3xl" />
-                    </button>
-                  </>
-                ) : (
+                  ))}
+                </div>
+
+                <div className="mt-4 grid w-[256px] grid-cols-3 items-center justify-items-center gap-x-4 sm:mt-6 sm:w-[324px] sm:gap-x-6">
+                  <div className="h-[clamp(64px,9.2dvh,84px)] w-[clamp(64px,9.2dvh,84px)] sm:h-[92px] sm:w-[92px]" />
                   <button
                     type="button"
                     disabled={busy}
                     onClick={() => void handleHangup()}
-                    className="flex h-[70px] w-[70px] items-center justify-center rounded-full bg-[#FF3B30] text-white shadow-[0_10px_28px_rgba(255,59,48,0.45)] transition hover:brightness-110 active:scale-90 disabled:opacity-60"
+                    className="flex h-[clamp(64px,9.2dvh,84px)] w-[clamp(64px,9.2dvh,84px)] items-center justify-center rounded-full bg-[#FF3B30] text-white shadow-[0_8px_24px_rgba(255,59,48,0.35)] transition hover:brightness-110 active:scale-95 disabled:opacity-60 sm:h-[92px] sm:w-[92px]"
                     title={t("挂断")}
                   >
-                    <CallDismissRegular className="text-3xl" />
+                    <CallDismissRegular className="text-[32px] sm:text-[36px]" />
                   </button>
-                )}
-              </div>
-            </div>
-          ) : (
-            /* iOS 27 Keypad View */
-            <div className="flex flex-col items-center">
-              <div className="mb-5 w-full text-center">
-                <input
-                  type="tel"
-                  value={dialNumber}
-                  onChange={(e) => setDialNumber(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") void handleDial();
-                  }}
-                  placeholder={t("输入号码")}
-                  className="w-full bg-transparent text-center font-mono text-3xl font-light tracking-wider text-slate-900 outline-none placeholder:text-slate-400/70 dark:text-white dark:placeholder:text-slate-500"
-                />
-                <div className="mt-1.5 h-4 text-[11px] text-slate-500 dark:text-slate-400">
-                  {selectedLine
-                    ? selectedLine.ready
-                      ? `${t("使用线路")}: ${selectedLine.label}${selectedLine.localNumber ? ` (${selectedLine.localNumber})` : ""}`
-                      : t("当前线路处于离线或飞行模式")
-                    : ""}
+                  <button
+                    type="button"
+                    onClick={() => setInCallKeypadOpen(false)}
+                    className="flex h-[clamp(64px,9.2dvh,84px)] w-[clamp(64px,9.2dvh,84px)] items-center justify-center rounded-full text-sm font-medium text-gray-600 transition hover:bg-gray-200/60 active:scale-95 dark:text-gray-300 dark:hover:bg-white/10 sm:h-[92px] sm:w-[92px]"
+                  >
+                    {t("隐藏")}
+                  </button>
                 </div>
               </div>
+            ) : (
+              <div className="flex h-full min-h-0 flex-col items-center justify-between py-4 text-center lg:min-h-[470px] lg:py-6">
+                <div className="space-y-2">
+                  {selectedLine ? (
+                    <div className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-500 dark:text-gray-400">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                      <span>
+                        {selectedLine.label} · {selectedLine.vowifiReady ? "VoWiFi" : "VoLTE"}
+                      </span>
+                    </div>
+                  ) : null}
+                  <div className="text-4xl font-medium tracking-tight text-gray-900 tabular-nums dark:text-white">
+                    {activeCall.number}
+                  </div>
+                  <div className="text-base font-normal text-gray-500 tabular-nums dark:text-gray-400">
+                    {activeCall.state === "ringing"
+                      ? t("来电")
+                      : activeCall.state === "dialing"
+                        ? t("正在呼叫...")
+                        : activeCall.state === "alerting"
+                          ? t("对方响铃中...")
+                          : formatDuration(elapsedSec)}
+                  </div>
+                  {audioConnected ? (
+                    <div className="pt-1">
+                      <span className="inline-flex items-center gap-2 rounded-full bg-[#FF3B30]/12 px-3 py-1 text-xs font-medium text-[#FF3B30] dark:text-[#FF453A]">
+                        <span className="h-2 w-2 animate-pulse rounded-full bg-[#FF3B30]" />
+                        <span>{t("自动录音中")}</span>
+                      </span>
+                    </div>
+                  ) : null}
+                </div>
 
-              <div className="grid grid-cols-3 gap-4">
+                <div className="flex items-center justify-center gap-10">
+                  {activeCall.state === "active" || audioConnected ? (
+                    <div className="flex flex-col items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={toggleMute}
+                        className={`flex h-[66px] w-[66px] items-center justify-center rounded-full transition active:scale-95 ${
+                          muted
+                            ? "bg-gray-900 text-white dark:bg-white dark:text-gray-900"
+                            : "bg-gray-100 text-gray-900 hover:bg-gray-200 dark:bg-white/[0.1] dark:text-white dark:hover:bg-white/[0.16]"
+                        }`}
+                        title={muted ? t("取消静音") : t("静音")}
+                      >
+                        {muted ? <MicOffRegular className="h-7 w-7" /> : <MicRegular className="h-7 w-7" />}
+                      </button>
+                      <span className="text-xs font-medium text-gray-600 dark:text-gray-300">
+                        {muted ? t("已静音") : t("静音")}
+                      </span>
+                    </div>
+                  ) : null}
+
+                  {activeCall.state !== "ringing" ? (
+                    <div className="flex flex-col items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setInCallKeypadOpen(true)}
+                        className="flex h-[66px] w-[66px] items-center justify-center rounded-full bg-gray-100 text-gray-900 transition hover:bg-gray-200 active:scale-95 dark:bg-white/[0.1] dark:text-white dark:hover:bg-white/[0.16]"
+                        title={t("拨号键盘")}
+                      >
+                        <svg className="h-7 w-7 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+                          <circle cx="6" cy="5" r="1.8" />
+                          <circle cx="12" cy="5" r="1.8" />
+                          <circle cx="18" cy="5" r="1.8" />
+                          <circle cx="6" cy="11" r="1.8" />
+                          <circle cx="12" cy="11" r="1.8" />
+                          <circle cx="18" cy="11" r="1.8" />
+                          <circle cx="6" cy="17" r="1.8" />
+                          <circle cx="12" cy="17" r="1.8" />
+                          <circle cx="18" cy="17" r="1.8" />
+                        </svg>
+                      </button>
+                      <span className="text-xs font-medium text-gray-600 dark:text-gray-300">{t("拨号键盘")}</span>
+                    </div>
+                  ) : null}
+
+                  {activeCall.state === "active" && !audioConnected && selectedDevice ? (
+                    <div className="flex flex-col items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void startAudio(selectedDevice.id, activeCall.id, activeRecordIdRef.current)}
+                        className="flex h-[66px] w-[66px] items-center justify-center rounded-full bg-gray-100 text-gray-900 transition hover:bg-gray-200 active:scale-95 dark:bg-white/[0.1] dark:text-white dark:hover:bg-white/[0.16]"
+                        title={t("语音")}
+                      >
+                        <Speaker2Regular className="h-7 w-7" />
+                      </button>
+                      <span className="text-xs font-medium text-gray-600 dark:text-gray-300">{t("语音")}</span>
+                    </div>
+                  ) : null}
+                </div>
+
+                <div className="flex items-center justify-center gap-8">
+                  {activeCall.state === "ringing" ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleHangup()}
+                        className="flex h-[68px] w-[68px] items-center justify-center rounded-full bg-[#FF3B30] text-white shadow-[0_8px_24px_rgba(255,59,48,0.35)] transition hover:brightness-110 active:scale-95 disabled:opacity-60"
+                        title={t("拒接")}
+                      >
+                        <CallDismissRegular className="text-3xl" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleAnswer()}
+                        className="flex h-[68px] w-[68px] items-center justify-center rounded-full bg-[#34C759] text-white shadow-[0_8px_24px_rgba(52,199,89,0.35)] transition hover:brightness-110 active:scale-95 disabled:opacity-60"
+                        title={t("接听")}
+                      >
+                        <CallRegular className="text-3xl" />
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleHangup()}
+                      className="flex h-[68px] w-[68px] items-center justify-center rounded-full bg-[#FF3B30] text-white shadow-[0_8px_24px_rgba(255,59,48,0.35)] transition hover:brightness-110 active:scale-95 disabled:opacity-60"
+                      title={t("挂断")}
+                    >
+                      <CallDismissRegular className="text-3xl" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            )
+          ) : (
+            /* iOS Keypad View */
+            <div className="flex flex-col items-center lg:mt-6">
+              <input
+                type="tel"
+                value={dialNumber}
+                onChange={(e) => setDialNumber(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void handleDial();
+                }}
+                placeholder={t("输入号码")}
+                className="mb-4 w-full bg-transparent text-center text-3xl font-normal tracking-tight text-gray-900 tabular-nums outline-none placeholder:text-gray-300 dark:text-white dark:placeholder:text-gray-600 sm:mb-8 lg:mb-10"
+              />
+
+              <div className="grid grid-cols-3 gap-x-4 gap-y-3 sm:gap-x-6 sm:gap-y-5">
                 {KEYPAD_ROWS.flat().map((k) => (
                   <button
                     key={k.digit}
@@ -659,11 +740,17 @@ export default function PhonePage() {
                         pressDigit("+");
                       }
                     }}
-                    className={glassKey}
+                    className={iosKey}
                   >
-                    <span className="text-[26px] font-normal leading-none">{k.digit}</span>
+                    <span
+                      className={`text-[30px] font-light leading-none tabular-nums sm:text-[38px] ${
+                        k.digit === "*" ? "translate-y-[5px]" : ""
+                      }`}
+                    >
+                      {k.digit}
+                    </span>
                     {k.sub ? (
-                      <span className="mt-1 text-[9px] font-semibold tracking-[0.18em] text-slate-500 dark:text-slate-400">
+                      <span className="mt-1 text-[10px] font-semibold tracking-[0.16em] text-gray-500 dark:text-gray-400">
                         {k.sub}
                       </span>
                     ) : null}
@@ -671,11 +758,11 @@ export default function PhonePage() {
                 ))}
               </div>
 
-              <div className="mt-5 grid w-[236px] grid-cols-3 items-center justify-items-center gap-4">
+              <div className="mt-4 grid w-[256px] grid-cols-3 items-center justify-items-center gap-x-4 sm:mt-6 sm:w-[324px] sm:gap-x-6">
                 <button
                   type="button"
                   onClick={() => pressDigit("+")}
-                  className="flex h-12 w-12 items-center justify-center rounded-full text-lg font-medium text-slate-600 transition hover:bg-white/50 dark:text-slate-300 dark:hover:bg-white/10"
+                  className="flex h-[clamp(64px,9.2dvh,84px)] w-[clamp(64px,9.2dvh,84px)] items-center justify-center rounded-full text-[30px] font-light text-gray-500 transition hover:bg-gray-200/60 active:scale-95 dark:text-gray-400 dark:hover:bg-white/10 sm:h-[92px] sm:w-[92px] sm:text-[32px]"
                   title="+"
                 >
                   +
@@ -684,36 +771,39 @@ export default function PhonePage() {
                   type="button"
                   disabled={busy || !selectedLine?.ready}
                   onClick={() => void handleDial()}
-                  className="flex h-[68px] w-[68px] items-center justify-center rounded-full bg-[#34C759] text-white shadow-[0_10px_28px_rgba(52,199,89,0.4)] transition hover:brightness-105 active:scale-90 disabled:opacity-45"
+                  className="flex h-[clamp(64px,9.2dvh,84px)] w-[clamp(64px,9.2dvh,84px)] items-center justify-center rounded-full bg-[#34C759] text-white shadow-[0_8px_24px_rgba(52,199,89,0.35)] transition hover:brightness-105 active:scale-95 disabled:opacity-45 sm:h-[92px] sm:w-[92px]"
                   title={t("拨打")}
                 >
-                  <CallRegular className="text-3xl" />
+                  <CallRegular className="text-[32px] sm:text-[36px]" />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setDialNumber((prev) => prev.slice(0, -1))}
-                  onDoubleClick={() => setDialNumber("")}
-                  disabled={!dialNumber}
-                  className="flex h-12 w-12 items-center justify-center rounded-full text-slate-600 transition hover:bg-white/50 disabled:opacity-25 dark:text-slate-300 dark:hover:bg-white/10"
-                  title={t("退格")}
-                >
-                  <BackspaceRegular className="text-2xl" />
-                </button>
+                {dialNumber ? (
+                  <button
+                    type="button"
+                    onClick={() => setDialNumber((prev) => prev.slice(0, -1))}
+                    onDoubleClick={() => setDialNumber("")}
+                    className="flex h-[clamp(64px,9.2dvh,84px)] w-[clamp(64px,9.2dvh,84px)] items-center justify-center rounded-full text-gray-500 transition hover:bg-gray-200/60 active:scale-95 dark:text-gray-400 dark:hover:bg-white/10 sm:h-[92px] sm:w-[92px]"
+                    title={t("退格")}
+                  >
+                    <BackspaceRegular className="text-[28px] sm:text-[30px]" />
+                  </button>
+                ) : (
+                  <div className="h-[clamp(64px,9.2dvh,84px)] w-[clamp(64px,9.2dvh,84px)] sm:h-[92px] sm:w-[92px]" />
+                )}
               </div>
             </div>
           )}
         </div>
 
-        {/* Right: Call History & Auto Recordings */}
-        <div className={`${glassCard} flex flex-col p-5 ${mobileTab === "dialer" ? "hidden lg:flex" : "flex"}`}>
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap gap-1 rounded-full border border-white/40 bg-slate-200/55 p-1 backdrop-blur-xl dark:border-white/10 dark:bg-white/10">
+        {/* Right: iOS Recents / Call History & Recordings */}
+        <div className={`ui-card flex min-h-0 flex-col overflow-hidden p-5 ${mobileTab === "dialer" ? "hidden lg:flex" : "flex"}`}>
+          <div className="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex rounded-full bg-gray-200/70 p-1 dark:bg-white/10">
               {(
                 [
                   { id: "all", label: t("全部") },
                   { id: "outbound", label: t("呼出") },
                   { id: "inbound", label: t("呼入") },
-                  { id: "recording", label: t("含录音") },
+                  { id: "recording", label: t("录音") },
                 ] as const
               ).map((tab) => (
                 <button
@@ -722,8 +812,8 @@ export default function PhonePage() {
                   onClick={() => setFilter(tab.id)}
                   className={`rounded-full px-3.5 py-1 text-xs font-medium transition ${
                     filter === tab.id
-                      ? "bg-white text-slate-900 shadow-sm dark:bg-white/20 dark:text-white"
-                      : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
+                      ? "bg-white text-gray-900 shadow-sm dark:bg-white/20 dark:text-white"
+                      : "text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white"
                   }`}
                 >
                   {tab.label}
@@ -734,69 +824,63 @@ export default function PhonePage() {
               type="button"
               onClick={() => void loadRecords()}
               disabled={recordsLoading}
-              className="inline-flex items-center gap-1.5 rounded-full border border-white/40 bg-white/55 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-white/80 dark:border-white/15 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/20"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full text-gray-500 transition hover:bg-gray-200/60 dark:text-gray-400 dark:hover:bg-white/10"
+              title={t("刷新")}
             >
               <ArrowSyncRegular className={recordsLoading ? "animate-spin" : ""} />
-              <span>{t("刷新")}</span>
             </button>
           </div>
 
-          <div className="flex-1 space-y-2.5 overflow-y-auto pr-1" style={{ maxHeight: "540px" }}>
+          <div className="min-h-0 flex-1 divide-y divide-gray-200/70 overflow-y-auto dark:divide-white/10 lg:max-h-[530px]">
             {filteredRecords.length === 0 ? (
-              <div className="flex h-64 flex-col items-center justify-center text-center text-sm text-slate-500 dark:text-slate-400">
+              <div className="flex h-64 flex-col items-center justify-center text-sm text-gray-400">
                 <CallRegular className="mb-2 text-3xl opacity-40" />
-                <div>{t("暂无通话记录")}</div>
+                <span>{t("暂无通话记录")}</span>
               </div>
             ) : (
               filteredRecords.map((rec) => {
                 const isOutbound = rec.direction === "outbound";
+                const isMissed = !isOutbound && rec.status === "missed";
                 return (
-                  <div
-                    key={rec.id}
-                    className="rounded-2xl border border-white/50 bg-white/50 p-3.5 backdrop-blur-lg transition hover:bg-white/75 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div
-                          className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full ${
-                            isOutbound
-                              ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300"
-                              : "bg-sky-500/15 text-sky-600 dark:text-sky-300"
+                  <div key={rec.id} className="py-3 first:pt-1 last:pb-1">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span
+                          className={`flex h-7 w-7 flex-shrink-0 items-center justify-center ${
+                            isMissed ? "text-[#FF3B30] dark:text-[#FF453A]" : "text-gray-400 dark:text-gray-500"
                           }`}
                         >
                           {isOutbound ? <ArrowUpRightRegular className="text-lg" /> : <ArrowDownLeftRegular className="text-lg" />}
-                        </div>
+                        </span>
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
-                            <span className="truncate font-mono text-sm font-semibold text-slate-900 dark:text-white">
+                            <span
+                              className={`truncate text-sm font-semibold tabular-nums ${
+                                isMissed
+                                  ? "text-[#FF3B30] dark:text-[#FF453A]"
+                                  : "text-gray-900 dark:text-white"
+                              }`}
+                            >
                               {rec.peerNumber || t("未知号码")}
                             </span>
-                            <span className="rounded-full bg-slate-200/70 px-2 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-white/10 dark:text-slate-300">
-                              {rec.transport === "vowifi" ? "VoWiFi" : "VoLTE"}
-                            </span>
                             {rec.hasRecording ? (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2 py-0.5 text-[10px] font-medium text-rose-600 dark:text-rose-300">
-                                <RecordRegular className="text-[11px]" />
-                                {t("已录音")}
-                              </span>
+                              <RecordRegular className="flex-shrink-0 text-xs text-rose-500" title={t("含录音")} />
                             ) : null}
                           </div>
-                          <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-gray-500 tabular-nums dark:text-gray-400">
                             <span>{rec.deviceName || rec.deviceId}</span>
-                            {rec.localNumber ? <span>({rec.localNumber})</span> : null}
-                            <span>·</span>
-                            <span>{formatRecordTime(rec.startedAt)}</span>
-                            {rec.durationSeconds > 0 ? (
-                              <>
-                                <span>·</span>
-                                <span>{formatDuration(rec.durationSeconds)}</span>
-                              </>
-                            ) : null}
+                            {rec.localNumber ? <span>· {rec.localNumber}</span> : null}
+                            <span>· {rec.transport === "vowifi" ? "VoWiFi" : "VoLTE"}</span>
+                            {isMissed ? <span className="text-[#FF3B30] dark:text-[#FF453A]">· {t("未接来电")}</span> : null}
                           </div>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-shrink-0 items-center gap-2">
+                        <div className="text-right text-xs text-gray-400 tabular-nums">
+                          <div>{formatRecordTime(rec.startedAt)}</div>
+                          {rec.durationSeconds > 0 ? <div>{formatDuration(rec.durationSeconds)}</div> : null}
+                        </div>
                         {rec.peerNumber ? (
                           <button
                             type="button"
@@ -808,7 +892,7 @@ export default function PhonePage() {
                               setMobileTab("dialer");
                               void handleDial(rec.peerNumber);
                             }}
-                            className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 transition hover:bg-emerald-500/25 dark:text-emerald-300"
+                            className="flex h-8 w-8 items-center justify-center rounded-full text-[#34C759] transition hover:bg-[#34C759]/10"
                             title={t("回拨")}
                           >
                             <CallRegular className="text-base" />
@@ -817,7 +901,7 @@ export default function PhonePage() {
                         <button
                           type="button"
                           onClick={() => void handleDeleteRecord(rec.id)}
-                          className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 transition hover:bg-rose-500/15 hover:text-rose-500"
+                          className="flex h-8 w-8 items-center justify-center rounded-full text-gray-400 transition hover:bg-rose-500/10 hover:text-rose-500"
                           title={t("删除")}
                         >
                           <DeleteRegular className="text-base" />
@@ -826,16 +910,16 @@ export default function PhonePage() {
                     </div>
 
                     {rec.hasRecording ? (
-                      <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-white/40 bg-white/45 px-3 py-1.5 dark:border-white/10 dark:bg-black/20">
+                      <div className="mt-2 ml-10 flex flex-wrap items-center gap-2">
                         <audio
                           controls
                           preload="none"
                           src={`/api/call-records/${rec.id}/recording`}
-                          className="h-8 flex-1 min-w-[200px]"
+                          className="h-7 flex-1 min-w-[180px]"
                         />
                         <a
                           href={`/api/call-records/${rec.id}/recording?download=1`}
-                          className="inline-flex items-center gap-1 rounded-full bg-slate-900/10 px-2.5 py-1 text-[11px] font-medium text-slate-700 transition hover:bg-slate-900/20 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/20"
+                          className="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2.5 py-1 text-[11px] font-medium text-gray-600 transition hover:bg-gray-200 dark:bg-white/10 dark:text-gray-300 dark:hover:bg-white/20"
                         >
                           <ArrowDownloadRegular />
                           <span>WAV</span>

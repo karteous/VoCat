@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type UIEvent } from "react";
 import { useSearchParams } from "react-router-dom";
-import { AddRegular, ArrowDownloadRegular, DeleteRegular } from "@fluentui/react-icons";
+import { ArrowDownloadRegular, ArrowSyncRegular, ComposeRegular, DeleteRegular } from "@fluentui/react-icons";
 import { SmsExportModal } from "../components/sms/SmsExportModal";
 import { ApiError, apiMessage } from "../api";
-import { Button, ErrorState, PageHeader, RefreshButton, Spinner, confirmDialog, message } from "../components/ui";
+import { Button, ErrorState, Select, Spinner, confirmDialog, message } from "../components/ui";
 import { usePolling } from "../lib/usePolling";
 import { cx } from "../lib/utils";
 import type { DeviceListItem, SMSMessage } from "../types";
@@ -30,7 +30,6 @@ import {
 } from "../components/sms/smsApi";
 import { ContactList } from "../components/sms/ContactList";
 import { ThreadPanel } from "../components/sms/ThreadPanel";
-import { NewSmsModal, type NewSmsPayload } from "../components/sms/NewSmsModal";
 import { tf, tl, useI18n } from "../lib/i18n";
 
 const THREAD_PAGE = 80;
@@ -96,6 +95,7 @@ export default function SmsPage() {
   const [newSmsOpen, setNewSmsOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [newSmsDevice, setNewSmsDevice] = useState("");
+  const [newSmsPhone, setNewSmsPhone] = useState("");
   const [composer, setComposer] = useState("");
   const [deletingMessageId, setDeletingMessageId] = useState<number | null>(null);
   const [deletingThreadKey, setDeletingThreadKey] = useState<string | null>(null);
@@ -127,8 +127,8 @@ export default function SmsPage() {
 
   const isMobile = width > 0 && width < MOBILE_BREAKPOINT;
   const isDesktop = !isMobile;
-  const showContactColumn = isDesktop || !selectedKey;
-  const showDetailColumn = isDesktop || !!selectedKey;
+  const showContactColumn = isDesktop || (!selectedKey && !newSmsOpen);
+  const showDetailColumn = isDesktop || !!selectedKey || newSmsOpen;
 
   // Setter helpers keep state and its mirror ref in sync immediately.
   const setDevice = (d: string) => { deviceRef.current = d; setSelectedDevice(d); };
@@ -165,6 +165,7 @@ export default function SmsPage() {
     [devices],
   );
   const deviceSelectOptions = useMemo(() => deviceFilters.map((o) => ({ value: o.id, label: o.label })), [deviceFilters]);
+  const composeDeviceOptions = useMemo(() => devices.map((d) => ({ value: d.id, label: d.name || d.id })), [devices]);
 
   const isUnread = (t: SmsThread) => t.unread;
 
@@ -477,31 +478,43 @@ export default function SmsPage() {
 
   const openNewSms = useCallback(() => {
     setNewSmsDevice(deviceRef.current !== "all" ? deviceRef.current : devices[0]?.id || "");
+    setNewSmsPhone("");
+    setComposer("");
     setNewSmsOpen(true);
   }, [devices]);
 
-  const sendNewSms = useCallback(
-    async (payload: NewSmsPayload) => {
-      if (!payload.deviceId || !payload.phone || !payload.message) {
-        message.warning(t("请填写完整信息"));
-        return;
-      }
-      setSending(true);
-      try {
-        const res = await sendSms({ deviceId: payload.deviceId, phone: payload.phone, message: payload.message });
-        showSmsSendOutcome(res);
-        setNewSmsOpen(false);
-        window.setTimeout(() => {
-          void refreshCurrent(false);
-        }, 800);
-      } catch (e) {
-        message.error(t("发送失败：") + apiMessage(e));
-      } finally {
-        setSending(false);
-      }
-    },
-    [refreshCurrent, t],
-  );
+  const sendNewSms = useCallback(async () => {
+    const phone = newSmsPhone.trim();
+    const text = composer.trim();
+    const deviceId = newSmsDevice || devices[0]?.id || "";
+    if (!deviceId || !phone || !text) {
+      message.warning(t("请填写完整信息"));
+      return;
+    }
+    setSending(true);
+    try {
+      const res = await sendSms({ deviceId, phone, message: text });
+      showSmsSendOutcome(res);
+      setNewSmsOpen(false);
+      setNewSmsPhone("");
+      setComposer("");
+      window.setTimeout(() => {
+        void loadContacts(deviceRef.current, false).then((list) => {
+          if (!list) return;
+          const matched = list.find((item) => item.peer === phone);
+          if (matched) {
+            void selectContact(matched.key);
+          } else {
+            void resolveSelection(deviceRef.current, list, { syncRoute: false, silent: false, scrollToBottom: true });
+          }
+        });
+      }, 800);
+    } catch (e) {
+      message.error(t("发送失败：") + apiMessage(e));
+    } finally {
+      setSending(false);
+    }
+  }, [composer, devices, loadContacts, newSmsDevice, newSmsPhone, resolveSelection, selectContact, t]);
 
   const deleteMessageAction = useCallback(
     async (m: SMSMessage) => {
@@ -619,22 +632,57 @@ export default function SmsPage() {
   useEffect(() => () => clearLongPress(), [clearLongPress]);
 
   return (
-    <div ref={pageRef} className="sms-page flex h-[calc(100vh-140px)] flex-col">
-      <PageHeader
-        title={t("短信功能检测")}
-        subtitle={t("通过收发测试验证模组 SMS 收发功能是否正常")}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <RefreshButton loading={contactsLoading} onClick={refreshAll} />
-            <Button onClick={() => setExportOpen(true)} icon={<ArrowDownloadRegular />}>
-              {t("导出短信")}
-            </Button>
-            <Button variant="primary" onClick={openNewSms} className="font-bold !border-0" icon={<AddRegular />}>
-              {t("发送测试短信")}
-            </Button>
+    <div
+      ref={pageRef}
+      className="sms-page flex h-[calc(100dvh-168px-env(safe-area-inset-bottom))] min-h-0 flex-col overflow-hidden lg:h-[calc(100vh-140px)]"
+    >
+      {!(isMobile && (selectedKey || newSmsOpen)) ? (
+        <div className="mb-3 flex items-center justify-between gap-3 pt-3 lg:pt-1">
+          {isMobile ? (
+            <div className="min-w-0 max-w-[175px]">
+              <Select
+                value={selectedDevice}
+                onChange={(id) => void selectDevice(id)}
+                options={deviceSelectOptions}
+                placeholder={t("选择设备")}
+                className="!w-auto [&>button]:h-[34px] [&>button]:w-auto [&>button]:max-w-full [&>button]:rounded-full [&>button]:border-transparent [&>button]:bg-gray-200/75 [&>button]:px-3 [&>button]:text-xs dark:[&>button]:bg-white/10 dark:[&>button]:hover:bg-white/15"
+              />
+            </div>
+          ) : (
+            <h1 className="text-xl font-bold tracking-tight text-gray-900 dark:text-white">{t("信息")}</h1>
+          )}
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              disabled={contactsLoading}
+              onClick={refreshAll}
+              title={t("刷新")}
+              aria-label={t("刷新")}
+              className="flex !h-[34px] !w-[34px] !min-h-0 !min-w-0 shrink-0 items-center justify-center rounded-full bg-gray-200/75 !p-0 text-gray-700 transition hover:bg-gray-300/80 active:scale-95 disabled:opacity-50 dark:bg-white/10 dark:text-gray-200 dark:hover:bg-white/15"
+            >
+              <ArrowSyncRegular className={cx("text-base transition-transform duration-500", contactsLoading && "animate-spin")} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setExportOpen(true)}
+              title={t("导出短信")}
+              aria-label={t("导出短信")}
+              className="flex !h-[34px] !w-[34px] !min-h-0 !min-w-0 shrink-0 items-center justify-center rounded-full bg-gray-200/75 !p-0 text-gray-700 transition hover:bg-gray-300/80 active:scale-95 dark:bg-white/10 dark:text-gray-200 dark:hover:bg-white/15"
+            >
+              <ArrowDownloadRegular className="text-base" />
+            </button>
+            <button
+              type="button"
+              onClick={openNewSms}
+              title={t("新建短信")}
+              aria-label={t("新建短信")}
+              className="flex !h-[34px] !w-[34px] !min-h-0 !min-w-0 shrink-0 items-center justify-center rounded-full bg-[#007AFF] !p-0 text-white shadow-sm transition hover:brightness-110 active:scale-95"
+            >
+              <ComposeRegular className="text-base" />
+            </button>
           </div>
-        }
-      />
+        </div>
+      ) : null}
       {devicesError ? (
         <ErrorState
           className="mb-4"
@@ -657,7 +705,7 @@ export default function SmsPage() {
           onRetry={refreshAll}
         />
       ) : null}
-      <div className="relative flex-1 overflow-hidden ui-card">
+      <div className="relative min-h-0 flex-1 overflow-hidden ui-card">
         {contactsLoading && contacts.length === 0 ? (
           <div className="absolute inset-0 z-20 flex items-center justify-center bg-white/50 backdrop-blur-sm dark:bg-black/20">
             <Spinner className="h-7 w-7 text-[#0ea5e9]" />
@@ -709,7 +757,10 @@ export default function SmsPage() {
               isUnread={isUnread}
               deletingKey={deletingThreadKey}
               canHover={canHover}
-              onSelect={(key) => void selectContact(key)}
+              onSelect={(key) => {
+                setNewSmsOpen(false);
+                void selectContact(key);
+              }}
               onDelete={(t) => void deleteThreadAction(t)}
               onRowPointerDown={onThreadPointerDown}
               onRowPointerMove={moveLongPress}
@@ -722,6 +773,10 @@ export default function SmsPage() {
               isDesktop={isDesktop}
               selectedDevice={selectedDevice}
               activeThread={activeThread}
+              composingNew={newSmsOpen}
+              composeDeviceId={newSmsDevice}
+              composeDeviceOptions={composeDeviceOptions}
+              composePhone={newSmsPhone}
               canLoadMore={!!activeThread && hasMore}
               loadingMore={loadingMore}
               groups={groups}
@@ -734,11 +789,14 @@ export default function SmsPage() {
               detailRef={detailRef}
               composerRef={composerRef}
               onBack={onBack}
+              onCancelCompose={() => setNewSmsOpen(false)}
+              onComposeDeviceChange={setNewSmsDevice}
+              onComposePhoneChange={setNewSmsPhone}
               onScrollToBottom={scrollToBottomNow}
               onLoadMore={() => void loadMore()}
               onDeleteMessage={(m) => void deleteMessageAction(m)}
               onComposerChange={setComposer}
-              onSend={() => void sendReply()}
+              onSend={newSmsOpen ? () => void sendNewSms() : () => void sendReply()}
               onDetailScroll={onDetailScroll}
               onMsgPointerDown={onMsgPointerDown}
               onMsgPointerMove={moveLongPress}
@@ -767,14 +825,6 @@ export default function SmsPage() {
       {exportOpen && (
         <SmsExportModal devices={devices} defaultDeviceId={selectedDevice} onClose={() => setExportOpen(false)} />
       )}
-      <NewSmsModal
-        open={newSmsOpen}
-        devices={devices}
-        defaultDeviceId={newSmsDevice}
-        sending={sending}
-        onClose={() => setNewSmsOpen(false)}
-        onSend={sendNewSms}
-      />
     </div>
   );
 }

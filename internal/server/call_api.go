@@ -111,6 +111,21 @@ func (s *Server) handleCallAction(w http.ResponseWriter, r *http.Request, config
 		}
 		callID = strings.TrimSpace(request.CallID)
 		command = "ATH"
+	case "dtmf":
+		var request struct {
+			Digit string `json:"digit"`
+		}
+		if err := s.decodeJSON(w, r, &request); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
+			return true
+		}
+		digit := strings.ToUpper(strings.TrimSpace(request.Digit))
+		if len(digit) != 1 || !strings.ContainsAny(digit, "0123456789*#ABCD") {
+			writeError(w, http.StatusBadRequest, "invalid_digit", "digit must be one of 0-9, *, #, A-D")
+			return true
+		}
+		number = digit
+		command = `AT+VTS="` + digit + `"`
 	default:
 		writeError(w, http.StatusNotFound, "not_found", "call action not found")
 		return true
@@ -138,6 +153,8 @@ func (s *Server) handleCallAction(w http.ResponseWriter, r *http.Request, config
 			if err == nil {
 				err = controller.HangupCall(r.Context(), config.ID, callID)
 			}
+		case "dtmf":
+			// In-band DTMF is injected directly via WebSocket PCM audio.
 		}
 		if err != nil {
 			s.logger.Warn("VoWiFi call operation failed",
@@ -234,6 +251,10 @@ func (s *Server) startCallRecord(ctx context.Context, config store.Device, physi
 	if action == "answer" {
 		direction = "inbound"
 		status = "answered"
+		if info, ok := s.getActiveCallRecord(config.ID); ok && time.Since(info.StartedAt) < 90*time.Second {
+			_ = s.store.UpdateCallRecordStatus(ctx, info.RecordID, "answered", peerNumber)
+			return info.RecordID
+		}
 	}
 	localNumber := ""
 	if s.devices != nil && physicalID != "" {
@@ -288,6 +309,11 @@ func (s *Server) finishCallRecordOnHangup(ctx context.Context, deviceID string) 
 		return
 	}
 	now := time.Now()
+	if rec, err := s.store.GetCallRecord(ctx, info.RecordID); err == nil && rec.Status == "missed" && !rec.HasRecording {
+		_ = s.store.UpdateCallRecordFinish(ctx, info.RecordID, "missed", now.Unix(), 0, "", 0)
+		s.clearActiveCallRecord(deviceID, info.RecordID)
+		return
+	}
 	dur := max(0, int(now.Sub(info.StartedAt).Seconds()))
 	_ = s.store.UpdateCallRecordFinish(ctx, info.RecordID, "completed", now.Unix(), dur, "", 0)
 	s.clearActiveCallRecord(deviceID, info.RecordID)

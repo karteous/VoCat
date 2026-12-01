@@ -245,6 +245,39 @@ export function AuthenticatedShell({
             </ErrorBoundary>
           </div>
         </main>
+        {isMobile && (
+          <nav
+            aria-label={t("底部导航")}
+            className="ui-glass grid grid-cols-4 border-t border-gray-200/70 px-2 pt-2 pb-[max(0.6rem,env(safe-area-inset-bottom))] dark:border-white/10"
+          >
+            {[
+              { to: "/phone", label: "电话", icon: CallRegular },
+              { to: "/sms", label: "短信", icon: MailRegular },
+              { to: "/devices", label: "设备", icon: RouterRegular },
+              { to: "/", label: "仪表盘", icon: BoardRegular, end: true },
+            ].map((item) => {
+              const Icon = item.icon;
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.end}
+                  className={({ isActive }) =>
+                    cx(
+                      "flex flex-col items-center justify-center gap-1 rounded-xl py-1.5 text-xs font-medium transition-colors",
+                      isActive
+                        ? "text-sky-600 dark:text-sky-400"
+                        : "text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200",
+                    )
+                  }
+                >
+                  <Icon className="h-6 w-6" />
+                  <span className="truncate">{t(item.label)}</span>
+                </NavLink>
+              );
+            })}
+          </nav>
+        )}
       </div>
     </div>
   );

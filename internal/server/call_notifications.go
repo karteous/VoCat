@@ -118,11 +118,42 @@ func (s *Server) NotifyIncomingCall(ctx context.Context, notification IncomingCa
 	}
 
 	if notification.DeviceLabel == "" || notification.DeviceLabel == "--" {
-		if configured, err := s.store.Device(ctx, notification.DeviceID); err == nil {
-			notification.DeviceName = strings.TrimSpace(configured.Name)
-			notification.DeviceLabel = firstNonEmpty(configured.Name, configured.ID, "--")
+		if s.store != nil {
+			if configured, err := s.store.Device(ctx, notification.DeviceID); err == nil {
+				notification.DeviceName = strings.TrimSpace(configured.Name)
+				notification.DeviceLabel = firstNonEmpty(configured.Name, configured.ID, "--")
+			} else {
+				notification.DeviceLabel = firstNonEmpty(notification.DeviceID, "--")
+			}
 		} else {
 			notification.DeviceLabel = firstNonEmpty(notification.DeviceID, "--")
+		}
+	}
+
+	if s.store != nil {
+		localNum := notification.Called
+		if localNum == "--" {
+			localNum = ""
+		}
+		peerNum := notification.Caller
+		if peerNum == "未知号码" {
+			peerNum = ""
+		}
+		env := notification.Environment
+		if env == "" {
+			env = "cellular"
+		}
+		if rec, err := s.store.InsertCallRecord(ctx, store.CallRecord{
+			DeviceID:    notification.DeviceID,
+			DeviceName:  firstNonEmpty(notification.DeviceLabel, notification.DeviceName, notification.DeviceID),
+			LocalNumber: localNum,
+			PeerNumber:  peerNum,
+			Direction:   "inbound",
+			Transport:   env,
+			Status:      "missed",
+			StartedAt:   notification.Time.Unix(),
+		}); err == nil {
+			s.setActiveCallRecord(notification.DeviceID, rec.ID, notification.Time)
 		}
 	}
 

@@ -79,7 +79,7 @@ export function Select({ value, onChange, options, placeholder, disabled, size =
       setMenuStyle({
         position: "fixed",
         left: rect.left,
-        width: rect.width,
+        minWidth: Math.max(rect.width, 168),
         zIndex: 3100,
         maxHeight: MENU_MAX_HEIGHT,
         ...(openUp ? { bottom: window.innerHeight - rect.top + 4 } : { top: rect.bottom + 4 }),

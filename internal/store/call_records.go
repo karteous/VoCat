@@ -51,6 +51,20 @@ func (s *Store) InsertCallRecord(ctx context.Context, rec CallRecord) (CallRecor
 	return rec, nil
 }
 
+func (s *Store) UpdateCallRecordStatus(ctx context.Context, id int64, status string, peerNumber string) error {
+	if peerNumber != "" {
+		_, err := s.db.ExecContext(ctx, `
+			UPDATE call_records
+			SET status = ?, peer_number = CASE WHEN peer_number = '' THEN ? ELSE peer_number END
+			WHERE id = ?`,
+			status, peerNumber, id,
+		)
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE call_records SET status = ? WHERE id = ?`, status, id)
+	return err
+}
+
 func (s *Store) UpdateCallRecordFinish(
 	ctx context.Context,
 	id int64,
