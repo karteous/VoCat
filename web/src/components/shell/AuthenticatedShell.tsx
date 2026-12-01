@@ -180,7 +180,7 @@ export function AuthenticatedShell({
   }
 
   return (
-    <div className="flex h-full">
+    <div className="flex h-full min-h-0 overflow-hidden">
       {!isMobile && (
         <aside
           className={cx(
@@ -216,8 +216,8 @@ export function AuthenticatedShell({
         </div>
       </Drawer>
 
-      <div className="flex h-full min-w-0 flex-1 flex-col">
-        <header className="ui-glass sticky top-0 z-10 flex h-14 items-center justify-between border-b border-gray-100 px-4 dark:border-white/5 sm:px-5">
+      <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <header className="ui-glass sticky top-0 z-10 flex h-14 shrink-0 items-center justify-between border-b border-gray-100 px-4 dark:border-white/5 sm:px-5">
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -238,7 +238,7 @@ export function AuthenticatedShell({
             <SwitchDark isDark={isDark} onToggle={onToggleTheme} />
           </div>
         </header>
-        <main className="flex-1 overflow-auto bg-gray-50/50 p-4 dark:bg-transparent sm:p-6">
+        <main className="min-h-0 flex-1 overflow-auto bg-gray-50/50 p-4 dark:bg-transparent sm:p-6">
           <div className="main-inner mx-auto w-full">
             <ErrorBoundary title={t("页面渲染失败")}>
               <Outlet />
@@ -248,7 +248,7 @@ export function AuthenticatedShell({
         {isMobile && (
           <nav
             aria-label={t("底部导航")}
-            className="ui-glass grid grid-cols-4 border-t border-gray-200/70 px-2 pt-2 pb-[max(0.6rem,env(safe-area-inset-bottom))] dark:border-white/10"
+            className="ui-glass grid shrink-0 grid-cols-4 border-t border-gray-200/70 px-2 pt-2 pb-[max(0.6rem,env(safe-area-inset-bottom))] dark:border-white/10"
           >
             {[
               { to: "/phone", label: "电话", icon: CallRegular },
